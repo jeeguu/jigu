@@ -160,8 +160,24 @@ function balances(items, all = items, done = []) {
   });
   return bal;
 }
+// 두 사람 사이에서만 주고받은 돈을 상계 (제3자에게 넘기지 않음)
 function settle(items, all = items, done = []) {
-  const bal = balances(items, all, done);
+  const debt = {};
+  const add = (from, to, v) => {
+    const [a, b] = [from, to].sort();
+    const key = JSON.stringify([a, b]);
+    debt[key] = (debt[key] || 0) + (from === a ? v : -v);  // 양수면 a가 b에게
+  };
+  items.forEach(it => settleOne(it, all).forEach(x => add(x.from, x.to, x.amount)));
+  done.forEach(x => add(x.from, x.to, -x.amount));
+  return Object.entries(debt).filter(([, v]) => v).map(([key, v]) => {
+    const [a, b] = JSON.parse(key);
+    return v > 0 ? {from: a, to: b, amount: v} : {from: b, to: a, amount: -v};
+  });
+}
+// 결제 한 건 안에서 누가 누구에게
+function settleOne(it, all) {
+  const bal = balances([it], all);
   const get = [], give = [];
   for (const who in bal) {
     if (bal[who] > 0) get.push({who, v: bal[who]});
@@ -371,8 +387,8 @@ function render() {
         text.append(el('div', `✅ ${who} ${won(x.paid.amount)} 정산함`));
         if (x.paid.amount !== x.amount) text.append(el('div', `지금 계산은 ${won(x.amount)}이에요. 차액은 정산 결과에 반영돼요.`, 'sub'));
       } else text.append(el('div', `${who} ${won(x.amount)}`));
-      if (!x.paid && (x.merged || !remainingOn(it.date).length)) {
-        text.append(el('div', '아래 정산 결과에서 이미 처리했어요', 'sub'));
+      if (!x.paid && (x.merged || !remainingOn(it.date).some(r => r.from === x.from && r.to === x.to))) {
+        text.append(el('div', '아래 정산 결과에 남은 돈이 없어요', 'sub'));
       } else if (x.to !== me) {
         if (!x.paid) text.append(el('div', `${x.to}님이 받으면 체크해요`, 'sub'));
       } else {
