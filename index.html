@@ -127,13 +127,15 @@ function shares(amount, people, offset) {
   people.forEach((p, i) => out[p] = base + (((i - offset % people.length + people.length) % people.length) < rest ? 1 : 0));
   return out;
 }
+// 보는 사람마다 볼 수 있는 날이 달라서, 1원 순번은 같은 날 안에서만 셈
+const dayIndex = (it, all) => all.filter(x => x.date === it.date).indexOf(it);
 // 사람별로 낸 돈(paid)과 내야 할 돈(owed). all은 1원 나머지 순번을 고정하기 위한 전체 내역
 function totals(items, all = items) {
   const t = {};
   const get = who => t[who] || (t[who] = {paid: 0, owed: 0});
   items.forEach(it => {
     it.pays.forEach(p => get(p.who).paid += p.amount);
-    const s = shares(it.total - it.discount, it.people, all.indexOf(it));
+    const s = shares(it.total - it.discount, it.people, dayIndex(it, all));
     for (const who in s) get(who).owed += s[who];
   });
   return t;
@@ -229,7 +231,7 @@ function el(tag, text, cls) {
 const kindTag = (it, p) => it.type === '방탈출' ? ` (${p.kind || '종류 미입력'})` : '';
 // 한 건에서 누가 어떻게 냈고, 1인당 얼마인지
 function detailLines(it) {
-  const s = shares(it.total - it.discount, it.people, data.items.indexOf(it));
+  const s = shares(it.total - it.discount, it.people, dayIndex(it, data.items));
   const each = [...new Set(Object.values(s))].sort((a, b) => a - b).map(won).join('~');
   return [
     `${view ? '' : it.date + ' '}[${it.type}] ${label(it)}`,
@@ -403,7 +405,7 @@ function render() {
       if (!confirm('삭제할까요?')) return;
       change(db.from('items').delete().eq('id', it.id)).then(ok => { if (ok && editing === it.id) { clearForm(); render(); } });
     };
-    d.append(edit, ' ', del);
+    if (it.owner === userId) d.append(edit, ' ', del);  // 올린 사람만
     return [...head, d];
   }));
   if (!items.length) $('list').append(el('div', '아직 없어요', 'sub'));
@@ -511,7 +513,7 @@ function screen(id) { ['login', 'join', 'app'].forEach(x => $(x).hidden = x !== 
 async function load() {
   const res = await Promise.all([
     db.from('profiles').select('id,nickname').order('nickname'),
-    db.from('items').select('id,data').order('created_at').order('id'),
+    db.from('items').select('id,data,created_by').order('created_at').order('id'),
     db.from('done').select('*').order('created_at'),
   ]);
   const error = res.find(r => r.error);
@@ -521,7 +523,7 @@ async function load() {
   me = names[userId] || '';
   data = {
     members: profiles.map(p => p.nickname),
-    items: items.map(r => ({...r.data, id: r.id})),
+    items: items.map(r => ({...r.data, id: r.id, owner: r.created_by})),
     done: done.map(r => ({id: r.id, date: r.date, from: r.from_name, to: r.to_name, amount: r.amount, covers: r.covers})),
   };
   return true;
