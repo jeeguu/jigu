@@ -27,7 +27,9 @@ label{display:block;color:var(--sub);font-size:13px;margin:10px 0 4px}
 .cal>*{padding:6px 0;border:1px solid transparent;border-radius:8px}
 .cal span{color:var(--sub);font-weight:300}
 .cal button{font-weight:800;border-color:var(--line)}
-.cal button.on{background:var(--pri);border-color:var(--pri);color:#fff}
+.ok{color:#1d6fe0}.no{color:#d92d20}
+.cal button.ok,.cal button.no{font-weight:800}
+.cal button.on{border:2px solid currentColor;background:var(--line)}
 .result{display:block;width:100%;text-align:left;margin-bottom:4px}
 a{color:var(--pri)}
 [hidden]{display:none!important}
@@ -36,8 +38,12 @@ a{color:var(--pri)}
 #copy{margin-top:10px}
 .tx input{width:24px;height:24px;flex:none}
 .tx .amt{margin-left:auto;font-size:18px;font-weight:800;white-space:nowrap}
-details.item summary{cursor:pointer;display:flex;justify-content:space-between;gap:8px}
-details.item summary b{white-space:nowrap}
+details.item summary{cursor:pointer;position:relative;padding-right:20px;list-style:none}
+details.item summary::-webkit-details-marker{display:none}
+details.item summary::after{content:'▾';position:absolute;right:0;top:0;color:var(--sub)}
+details[open].item summary::after{content:'▴'}
+details[open] .short{display:none}
+hr{border:0;border-top:1px solid var(--line);margin:8px 0}
 details.item>div{margin:4px 0}
 .sub{color:var(--sub);font-size:13px}.err{color:var(--err);font-size:13px;margin:6px 0}
 </style>
@@ -77,8 +83,7 @@ details.item>div{margin:4px 0}
 <section>
   <div class="calhead"><button id="prev" aria-label="이전 달">‹</button><h2 id="month"></h2><button id="next" aria-label="다음 달">›</button></div>
   <div class="cal" id="cal"></div>
-  <div class="sub">굵은 날짜가 모임 날이에요. 누르면 그날만 보여요.</div>
-  <button id="all">전체 날짜 한번에 보기</button>
+  <div class="sub"><b class="ok">파란 날짜</b> 정산 끝 · <b class="no">빨간 날짜</b> 정산 남음. 누르면 그날 내역이 보여요.</div>
 </section>
 
 <section>
@@ -108,7 +113,7 @@ details.item>div{margin:4px 0}
   <button class="pri" id="save">저장</button>
 </section>
 
-<section><h2>결제 내역</h2><div class="sub">누르면 누가 냈는지 보여요</div><div id="list"></div></section>
+<section><h2>결제 내역</h2><div class="sub">누르면 상세 내역이 보여요</div><div id="list"></div></section>
 
 <section>
   <h2 id="resultTitle">정산 결과</h2>
@@ -179,11 +184,11 @@ const won = v => v.toLocaleString('ko-KR') + '원';
 let data = {members: [], items: [], done: [], attendance: []};
 let me = '', userId = '';
 let picked = new Set(), pays = [{who: '', amount: ''}], editing = null;
-let view = '';  // '' = 전체
+let view = '';  // 보고 있는 모임 날짜
 let month = '';  // 달력에 보이는 달 (YYYY-MM)
 const today = () => new Date().toLocaleDateString('sv-SE');
 const hasPlace = type => type !== '기타';
-const shown = () => data.items.filter(it => !view || it.date === view);
+const shown = () => data.items.filter(it => it.date === view);
 const dayLabel = d => new Date(d + 'T00:00').toLocaleDateString('ko-KR', {year: 'numeric', month: 'long', day: 'numeric', weekday: 'short'});
 $('date').value = today();
 month = today().slice(0, 7);
@@ -197,8 +202,8 @@ function renderCalendar(dates) {
   for (let day = 1; day <= new Date(y, m, 0).getDate(); day++) {
     const key = `${month}-${String(day).padStart(2, '0')}`;
     if (!dates.includes(key)) { cells.push(el('span', String(day))); continue; }
-    const b = el('button', String(day), key === view ? 'on' : '');
-    b.onclick = () => { view = view === key ? '' : key; if (view && editing === null) $('date').value = view; if (view) $('attDate').value = view; render(); };
+    const b = el('button', String(day), (remainingOn(key).length ? 'no' : 'ok') + (key === view ? ' on' : ''));
+    b.onclick = () => { view = key; if (editing === null) $('date').value = key; $('attDate').value = key; render(); };
     cells.push(b);
   }
   $('cal').replaceChildren(...cells);
@@ -210,7 +215,6 @@ function moveMonth(n) {
 }
 $('prev').onclick = () => moveMonth(-1);
 $('next').onclick = () => moveMonth(1);
-$('all').onclick = () => { view = ''; render(); };
 
 function el(tag, text, cls) {
   const e = document.createElement(tag);
@@ -230,11 +234,11 @@ function detailLines(it) {
     `1인당 ${each} (${it.people.join(', ')})`,
   ];
 }
-// 지금 보는 범위의 송금 기록 ('' = 전체에서 체크한 것)
-const shownDone = () => data.done.filter(x => !view || x.date === view);
-// 전체 보기에서 이미 함께 정산한 날짜인지
-const mergedDay = () => !!view && data.done.some(x => !x.date && x.covers.includes(view));
-const remaining = () => mergedDay() ? [] : settle(shown(), data.items, shownDone());
+// 정산은 날짜별로 따로 계산
+const doneOn = date => data.done.filter(x => x.date === date);
+const shownDone = () => doneOn(view);
+const remainingOn = date => settle(data.items.filter(it => it.date === date), data.items, doneOn(date));
+const remaining = () => remainingOn(view);
 const byDate = () => shown().sort((a, b) => a.date.localeCompare(b.date));
 let place = null;  // 입력 중인 장소
 const placeName = it => it.place ? it.place.name : '';
@@ -343,17 +347,22 @@ function render() {
     return row;
   }));
   const dates = [...new Set(data.items.map(it => it.date))].sort().reverse();
-  if (!dates.includes(view)) view = '';
+  if (!dates.includes(view)) view = dates[0] || '';
   renderCalendar(dates);
   const items = shown().sort((a, b) => b.date.localeCompare(a.date));
   let lastDate = '';
   $('list').replaceChildren(...items.flatMap(it => {
     const head = it.date !== lastDate ? [el('h2', dayLabel(lastDate = it.date))] : [];
-    const d = el('details', undefined, 'item'), sum = el('summary');
-    sum.append(el('span', `${label(it)}`), el('b', won(it.total - it.discount)));
+    const d = el('details', undefined, 'item'), sum = el('summary'), short = el('div', undefined, 'short');
+    // 이 결제 한 건만 따졌을 때 누가 누구에게 줘야 하는지
+    const gives = settle([it], data.items).map(x => `${x.from} → ${x.to} ${won(x.amount)} 줘야함`);
+    if (!gives.length) gives.push('주고받을 돈 없음');
+    short.append(...gives.map(x => el('div', x)));
+    sum.append(el('b', label(it)), short);
     d.append(sum,
-      el('div', `${it.type} · ${it.people.length}명: ${it.people.join(', ')}`, 'sub'),
-      ...it.pays.map(p => el('div', `${p.who} ${won(p.amount)} 냄${kindTag(it, p)}`, 'sub')));
+      ...it.pays.map(p => el('div', `${p.who} ${won(p.amount)} 냄${kindTag(it, p)}`, 'sub')),
+      el('hr'),
+      ...gives.map(x => el('div', x)));
     const edit = el('button', '수정'), del = el('button', '삭제');
     edit.onclick = () => {
       editing = it.id;
@@ -374,7 +383,7 @@ function render() {
     return [...head, d];
   }));
   if (!items.length) $('list').append(el('div', '아직 없어요', 'sub'));
-  $('resultTitle').textContent = `정산 결과 (${view ? dayLabel(view) : '전체'})`;
+  $('resultTitle').textContent = view ? `정산 결과 (${dayLabel(view)})` : '정산 결과';
   const t = remaining();
   // 내가 관련된 것부터
   t.sort((a, b) => (b.from === me || b.to === me) - (a.from === me || a.to === me));
@@ -389,16 +398,14 @@ function render() {
       box.type = 'checkbox';
       box.onchange = () => {
         box.disabled = true;
-        const covers = view ? [view] : [...new Set(data.items.map(it => it.date))];
-        change(db.from('done').insert({date: view, from_name: x.from, to_name: x.to, amount: x.amount, covers}));
+        change(db.from('done').insert({date: view, from_name: x.from, to_name: x.to, amount: x.amount, covers: [view]}));
       };
       row.append(box);
     }
     row.append(who, el('span', won(x.amount), 'amt'));
     return row;
   }));
-  if (!t.length) $('result').append(el('div', mergedDay() ? '전체 정산에서 함께 처리한 날이에요. 전체 보기에서 확인해 주세요.'
-    : shownDone().length ? '🎉 정산 완료!' : '보낼 돈이 없어요', 'sub'));
+  if (!t.length) $('result').append(el('div', shownDone().length ? '🎉 정산 완료!' : '보낼 돈이 없어요', 'sub'));
   $('done').replaceChildren(...shownDone().map(x => {
     const row = el('div', `✅ ${x.from} → ${x.to}  ${won(x.amount)} `, 'sub'), undo = el('button', '취소');
     undo.onclick = () => change(db.from('done').delete().eq('id', x.id));
@@ -452,7 +459,7 @@ $('save').onclick = async () => {
     : db.from('items').update({data: item}).eq('id', editing).select().single());
   $('save').disabled = false;
   if (!ok) return;
-  if (view) view = item.date;
+  view = item.date;
   month = item.date.slice(0, 7);
   clearForm();
   if (next) {
@@ -469,7 +476,7 @@ $('save').onclick = async () => {
   }
 };
 $('copy').onclick = () => {
-  const text = `🔐 정산 (${view ? dayLabel(view) : '전체'})\n\n`
+  const text = `🔐 정산 (${view ? dayLabel(view) : ''})\n\n`
     + byDate().map(it => detailLines(it).join('\n')).join('\n\n')
     + '\n\n💸 보낼 돈\n' + remaining().map(x => `${x.from} → ${x.to} ${won(x.amount)}`).join('\n');
   navigator.clipboard.writeText(text).then(() => alert('복사했어요'), () => prompt('복사해서 쓰세요', text));
