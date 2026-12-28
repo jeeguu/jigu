@@ -7,6 +7,7 @@
 <style>
 :root{--bg:#f5f5f7;--card:#fff;--fg:#17171a;--sub:#6b6b73;--line:#ddddE3;--pri:#4f46e5;--err:#c62828}
 @media (prefers-color-scheme:dark){:root{--bg:#111114;--card:#1c1c21;--fg:#f2f2f4;--sub:#a0a0aa;--line:#33333b;--pri:#8b85ff;--err:#ff7b72}}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark}}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 system-ui,sans-serif}
 main{max-width:520px;margin:auto;padding:16px}
@@ -67,22 +68,9 @@ details.item>div{margin:4px 0}
 
 <div id="app" hidden>
 <section>
-  <h2>참석 여부</h2>
-  <div class="row"><input id="attDate" type="date" aria-label="모임 날짜"></div>
-  <div class="row"><button id="go" class="chip">참석</button><button id="nogo" class="chip">불참</button></div>
-  <div class="sub" id="attList"></div>
-</section>
-
-<section>
-  <h2>멤버</h2>
-  <div class="chips" id="members"></div>
-  <div class="sub" id="who"></div>
-  <button id="logout">로그아웃</button>
-</section>
-
-<section>
   <div class="calhead"><button id="prev" aria-label="이전 달">‹</button><h2 id="month"></h2><button id="next" aria-label="다음 달">›</button></div>
   <div class="cal" id="cal"></div>
+  <div id="joined" style="font-weight:700;margin-bottom:6px"></div>
   <div class="sub"><b class="ok">파란 날짜</b> 정산 끝 · <b class="no">빨간 날짜</b> 정산 남음. 누르면 그날 내역이 보여요.</div>
 </section>
 
@@ -100,10 +88,9 @@ details.item>div{margin:4px 0}
     <div class="sub" id="picked"></div>
   </div>
   <div class="row" id="titleRow"><input id="title"></div>
-  <div class="row" id="teamRow"><select id="team" aria-label="팀"><option value="">한 팀으로 플레이</option><option>1팀</option><option>2팀</option><option>3팀</option></select></div>
+  <div class="row" id="teamRow"><select id="team" aria-label="팀"><option>1팀</option><option>2팀</option><option>3팀</option><option>4팀</option></select></div>
   <label>함께한 사람 (똑같이 나눠요. 팀을 나눴다면 이 팀만)</label>
   <div class="chips" id="people"></div>
-  <button id="pickGoing">이 날짜 참석자 선택</button>
   <label>실제로 결제한 사람과 금액 (예약금도 여기에)</label>
   <div id="pays"></div>
   <button id="addPay">+ 결제자</button>
@@ -122,6 +109,7 @@ details.item>div{margin:4px 0}
   <div id="done"></div>
   <button class="pri" id="copy">카톡에 붙여넣게 복사</button>
 </section>
+<div class="row" style="justify-content:space-between;align-items:center"><span class="sub" id="who"></span><button id="logout">로그아웃</button></div>
 </div>
 </main>
 
@@ -197,7 +185,7 @@ function settleOne(it, all) {
 // ===== 화면 =====
 const $ = id => document.getElementById(id);
 const won = v => v.toLocaleString('ko-KR') + '원';
-let data = {members: [], items: [], done: [], attendance: []};
+let data = {members: [], items: [], done: []};
 let me = '', userId = '';
 let picked = new Set(), pays = [{who: '', amount: ''}], editing = null;
 let view = '';  // 보고 있는 모임 날짜
@@ -208,7 +196,6 @@ const shown = () => data.items.filter(it => it.date === view);
 const dayLabel = d => new Date(d + 'T00:00').toLocaleDateString('ko-KR', {year: 'numeric', month: 'long', day: 'numeric', weekday: 'short'});
 $('date').value = today();
 month = today().slice(0, 7);
-$('attDate').value = today();
 
 function renderCalendar(dates) {
   const [y, m] = month.split('-').map(Number);
@@ -219,7 +206,7 @@ function renderCalendar(dates) {
     const key = `${month}-${String(day).padStart(2, '0')}`;
     if (!dates.includes(key)) { cells.push(el('span', String(day))); continue; }
     const b = el('button', String(day), (remainingOn(key).length ? 'no' : 'ok') + (key === view ? ' on' : ''));
-    b.onclick = () => { view = key; if (editing === null) $('date').value = key; $('attDate').value = key; render(); };
+    b.onclick = () => { view = key; if (editing === null) $('date').value = key; render(); };
     cells.push(b);
   }
   $('cal').replaceChildren(...cells);
@@ -326,22 +313,9 @@ async function searchPlace() {
 }
 
 const updateSum = () => $('sum').textContent = '전체 금액 (자동 합계): ' + won(pays.reduce((s, p) => s + (Number(p.amount) || 0), 0));
-const goingOn = date => data.attendance.filter(a => a.date === date && a.going).map(a => a.name);
-function renderAttendance() {
-  const date = $('attDate').value;
-  const mine = data.attendance.find(a => a.date === date && a.name === me);
-  $('go').className = 'chip' + (mine && mine.going ? ' on' : '');
-  $('nogo').className = 'chip' + (mine && !mine.going ? ' on' : '');
-  const no = data.attendance.filter(a => a.date === date && !a.going).map(a => a.name);
-  const unknown = data.members.filter(m => !data.attendance.some(a => a.date === date && a.name === m));
-  const yes = goingOn(date);
-  $('attList').textContent = `참석 ${yes.length}명: ${yes.join(', ') || '-'} / 불참: ${no.join(', ') || '-'} / 미응답: ${unknown.join(', ') || '-'}`;
-}
 function render() {
   updateSum();
-  renderAttendance();
   renderForm();
-  $('members').replaceChildren(...data.members.map(m => el('span', m, 'chip')));
   $('who').textContent = `${me}님으로 들어왔어요`;
   $('people').replaceChildren(...data.members.map(m => {
     const b = el('button', m, 'chip' + (picked.has(m) ? ' on' : ''));
@@ -365,6 +339,8 @@ function render() {
   const dates = [...new Set(data.items.map(it => it.date))].sort().reverse();
   if (!dates.includes(view)) view = dates[0] || '';
   renderCalendar(dates);
+  const joined = data.members.filter(m => shown().some(it => it.people.includes(m)));
+  $('joined').textContent = view ? `${dayLabel(view)} 참여 ${joined.length}명: ${joined.join(', ')}` : '';
   const items = shown().sort((a, b) => b.date.localeCompare(a.date));
   let lastDate = '';
   $('list').replaceChildren(...items.flatMap(it => {
@@ -417,7 +393,7 @@ function render() {
       for (const k of ['date', 'type', 'title']) $(k).value = it[k];
       clearPlace();
       if (it.place) choose(it.place);
-      $('team').value = it.team || '';
+      $('team').value = it.team || '1팀';
       picked = new Set(it.people);
       pays = it.pays.map(p => ({...p}));
       $('formTitle').textContent = '결제 수정';
@@ -465,7 +441,7 @@ function clearForm() {
   editing = null; picked = new Set(); pays = [{who: '', amount: ''}];
   ['title', 'each'].forEach(k => $(k).value = '');
   clearPlace();
-  $('team').value = '';
+  $('team').value = '1팀';
   $('error').textContent = ''; $('formTitle').textContent = '결제 추가';
 }
 $('type').onchange = () => { clearPlace(); $('title').value = ''; render(); };
@@ -499,8 +475,7 @@ $('save').onclick = async () => {
   // 검색해서 고른 뒤 이름을 바꾸면 좌표는 버림
   if (hasPlace(type)) item.place = place && place.name === name ? place : {name};
   item.team = type === '방탈출' ? $('team').value : '';
-  // 1·2팀을 새로 저장하면 같은 카페·테마로 다음 팀 입력을 이어감
-  const next = editing === null && {'1팀': '2팀', '2팀': '3팀'}[item.team];
+  const next = editing === null && {'1팀': '2팀', '2팀': '3팀', '3팀': '4팀'}[item.team];
   $('save').disabled = true;
   const ok = await change(editing === null
     ? db.from('items').insert({data: item})
@@ -510,17 +485,16 @@ $('save').onclick = async () => {
   view = item.date;
   month = item.date.slice(0, 7);
   clearForm();
-  if (next) {
-    choose(item.place); $('title').value = item.title; $('team').value = next;
-  }
   render();
   if (next) {
-    $('error').textContent = `${item.team} 저장 완료. 이어서 ${next}의 금액, 사람, 결제자를 입력해 주세요. `;
-    if (next === '3팀') {
-      const stop = el('button', '3팀은 없어요');
-      stop.onclick = () => { clearForm(); render(); };
-      $('error').append(stop);
-    }
+    // 원할 때만 같은 카페·테마로 다음 팀 입력
+    const more = el('button', `${next}도 입력하기`);
+    more.onclick = () => {
+      clearForm(); $('date').value = item.date; $('type').value = item.type;
+      choose(item.place); $('title').value = item.title; $('team').value = next; render();
+    };
+    $('error').textContent = `${item.team} 저장 완료. `;
+    $('error').append(more);
   }
 };
 $('copy').onclick = () => {
@@ -529,19 +503,6 @@ $('copy').onclick = () => {
     + '\n\n💸 보낼 돈\n' + remaining().map(x => `${x.from} → ${x.to} ${won(x.amount)}`).join('\n');
   navigator.clipboard.writeText(text).then(() => alert('복사했어요'), () => prompt('복사해서 쓰세요', text));
 };
-$('pickGoing').onclick = () => {
-  const yes = goingOn($('date').value);
-  if (!yes.length) return $('error').textContent = '이 날짜에 참석으로 표시한 사람이 없어요.';
-  picked = new Set(yes); $('error').textContent = ''; render();
-};
-$('attDate').onchange = () => { if (!$('attDate').value) return; $('date').value = $('attDate').value; render(); };
-async function attend(going) {
-  const date = $('attDate').value;
-  if (date) await change(db.from('attendance').upsert({date, user_id: userId, going}));
-}
-$('go').onclick = () => attend(true);
-$('nogo').onclick = () => attend(false);
-
 // ===== 서버 =====
 const db = window.supabase && window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 const fail = msg => { $('status').textContent = msg; };
@@ -552,18 +513,16 @@ async function load() {
     db.from('profiles').select('id,nickname').order('nickname'),
     db.from('items').select('id,data').order('created_at').order('id'),
     db.from('done').select('*').order('created_at'),
-    db.from('attendance').select('date,user_id,going'),
   ]);
   const error = res.find(r => r.error);
   if (error) { fail('불러오기 실패: ' + error.error.message); return false; }
-  const [profiles, items, done, att] = res.map(r => r.data);
+  const [profiles, items, done] = res.map(r => r.data);
   const names = Object.fromEntries(profiles.map(p => [p.id, p.nickname]));
   me = names[userId] || '';
   data = {
     members: profiles.map(p => p.nickname),
     items: items.map(r => ({...r.data, id: r.id})),
     done: done.map(r => ({id: r.id, date: r.date, from: r.from_name, to: r.to_name, amount: r.amount, covers: r.covers})),
-    attendance: att.map(a => ({date: a.date, going: a.going, name: names[a.user_id]})),
   };
   return true;
 }
