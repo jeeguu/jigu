@@ -472,6 +472,7 @@ $('save').onclick = async () => {
   else if (!people.length) msg = '함께한 사람을 골라주세요.';
   else if (list.some(p => !p.who || !Number.isInteger(p.amount) || p.amount <= 0)) msg = '결제자와 금액을 모두 입력해 주세요.';
   else if (!list.length) msg = '결제자와 금액을 입력해 주세요.';
+  else if (!people.includes(me) && !list.some(p => p.who === me)) msg = '내가 함께했거나 결제한 내역만 올릴 수 있어요.';
   if (msg) return $('error').textContent = msg;
   const item = {date: $('date').value, type, title, total, discount, people, pays: list};
   // 검색해서 고른 뒤 이름을 바꾸면 좌표는 버림
