@@ -1,79 +1,557 @@
--- 방탈출 정산: Supabase SQL Editor에 통째로 붙여넣고 Run (한 번만)
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>방탈출 정산</title>
+<style>
+:root{--bg:#f5f5f7;--card:#fff;--fg:#17171a;--sub:#6b6b73;--line:#ddddE3;--pri:#4f46e5;--err:#c62828}
+@media (prefers-color-scheme:dark){:root{--bg:#111114;--card:#1c1c21;--fg:#f2f2f4;--sub:#a0a0aa;--line:#33333b;--pri:#8b85ff;--err:#ff7b72}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 system-ui,sans-serif}
+main{max-width:520px;margin:auto;padding:16px}
+h1{font-size:22px}h2{font-size:16px;margin:0 0 10px}
+section{background:var(--card);border-radius:14px;padding:16px;margin-bottom:12px}
+input,select,button{font:inherit;color:var(--fg);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px;min-width:0}
+button{cursor:pointer}
+.kakao{background:#fee500;border-color:#fee500;color:#191919;font-weight:700;width:100%}
+.pri{background:var(--pri);border-color:var(--pri);color:#fff;font-weight:600;width:100%}
+label{display:block;color:var(--sub);font-size:13px;margin:10px 0 4px}
+.row{display:flex;gap:6px;margin-bottom:6px}.row>input,.row>select{flex:1}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{border-radius:99px;padding:5px 12px}
+.chip.on{background:var(--pri);border-color:var(--pri);color:#fff}
+.item{border-top:1px solid var(--line);padding:10px 0}
+.calhead{display:flex;justify-content:space-between;align-items:center}.calhead h2{margin:0}
+.cal{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin:10px 0;text-align:center}
+.cal>*{padding:6px 0;border:1px solid transparent;border-radius:8px}
+.cal span{color:var(--sub);font-weight:300}
+.cal button{font-weight:800;border-color:var(--line)}
+.cal button.on{background:var(--pri);border-color:var(--pri);color:#fff}
+.result{display:block;width:100%;text-align:left;margin-bottom:4px}
+a{color:var(--pri)}
+[hidden]{display:none!important}
+.sub{color:var(--sub);font-size:13px}.err{color:var(--err);font-size:13px;margin:6px 0}
+</style>
+</head>
+<body>
+<main>
+<h1>🔐 방탈출 정산</h1>
 
--- 초대 코드: 아래 '바꿔주세요'를 우리만 아는 긴 코드로 꼭 바꾸세요
-create table public.invite (code text primary key);
-insert into public.invite values ('jigu');
+<div class="err" id="status"></div>
 
-create table public.profiles (
-  id uuid primary key references auth.users on delete cascade,
-  nickname text not null unique check (char_length(nickname) between 1 and 10)
-);
-create table public.items (
-  id uuid primary key default gen_random_uuid(),
-  data jsonb not null,
-  created_at timestamptz not null default now()
-);
-create table public.attendance (
-  date date not null,
-  user_id uuid not null references public.profiles on delete cascade,
-  going boolean not null,
-  primary key (date, user_id)
-);
-create table public.done (
-  id uuid primary key default gen_random_uuid(),
-  date text not null default '',
-  from_name text not null,
-  to_name text not null,
-  amount integer not null check (amount > 0),
-  covers jsonb not null default '[]',
-  created_at timestamptz not null default now()
-);
+<section id="login" hidden>
+  <button class="kakao" id="kakao">카카오로 로그인</button>
+</section>
 
-create function public.my_nickname() returns text
-language sql stable security definer set search_path = ''
-as $$ select nickname from public.profiles where id = auth.uid() $$;
+<section id="join" hidden>
+  <h2>처음 오셨네요</h2>
+  <div class="row"><input id="nick" maxlength="10" placeholder="닉네임 (나중에 못 바꿔요)"></div>
+  <div class="row"><input id="code" placeholder="초대 코드"></div>
+  <button class="pri" id="joinBtn">들어가기</button>
+</section>
 
--- 초대 코드가 맞아야만 멤버가 됨
-create function public.join_club(p_nick text, p_code text) returns void
-language plpgsql security definer set search_path = ''
-as $$
-begin
-  if auth.uid() is null then raise exception 'login_required'; end if;
-  if not exists (select 1 from public.invite where code = p_code) then
-    raise exception 'wrong_code';
-  end if;
-  insert into public.profiles (id, nickname) values (auth.uid(), btrim(p_nick));
-end $$;
-revoke execute on function public.join_club(text, text) from public, anon;
-grant execute on function public.join_club(text, text) to authenticated;
+<div id="app" hidden>
+<section>
+  <h2>참석 여부</h2>
+  <div class="row"><input id="attDate" type="date" aria-label="모임 날짜"></div>
+  <div class="row"><button id="go" class="chip">참석</button><button id="nogo" class="chip">불참</button></div>
+  <div class="sub" id="attList"></div>
+</section>
 
--- 접근 권한 (RLS)
-alter table public.invite enable row level security;      -- 정책 없음 = 아무도 못 읽음
-alter table public.profiles enable row level security;
-alter table public.items enable row level security;
-alter table public.attendance enable row level security;
-alter table public.done enable row level security;
+<section>
+  <h2>멤버</h2>
+  <div class="chips" id="members"></div>
+  <div class="sub" id="who"></div>
+  <button id="logout">로그아웃</button>
+</section>
 
-revoke all on public.invite, public.profiles, public.items, public.attendance, public.done from anon, authenticated;
-grant select on public.profiles to authenticated;
-grant select, insert, update, delete on public.items to authenticated;
-grant select, insert, update on public.attendance to authenticated;
-grant select, insert, delete on public.done to authenticated;
+<section>
+  <div class="calhead"><button id="prev" aria-label="이전 달">‹</button><h2 id="month"></h2><button id="next" aria-label="다음 달">›</button></div>
+  <div class="cal" id="cal"></div>
+  <div class="sub">굵은 날짜가 모임 날이에요. 누르면 그날만 보여요.</div>
+  <button id="all">전체 날짜 한번에 보기</button>
+</section>
 
-create policy p_read on public.profiles for select to authenticated
-  using (public.my_nickname() is not null);
-create policy i_all on public.items for all to authenticated
-  using (public.my_nickname() is not null) with check (public.my_nickname() is not null);
-create policy a_read on public.attendance for select to authenticated
-  using (public.my_nickname() is not null);
-create policy a_add on public.attendance for insert to authenticated
-  with check (user_id = auth.uid());
-create policy a_edit on public.attendance for update to authenticated
-  using (user_id = auth.uid()) with check (user_id = auth.uid());
-create policy d_read on public.done for select to authenticated
-  using (public.my_nickname() is not null);
--- 정산 확인/취소는 돈을 받는 사람만
-create policy d_add on public.done for insert to authenticated
-  with check (to_name = public.my_nickname());
-create policy d_del on public.done for delete to authenticated
-  using (to_name = public.my_nickname());
+<section>
+  <h2 id="formTitle">결제 추가</h2>
+  <div class="row"><input id="date" type="date" aria-label="날짜"></div>
+  <div class="row">
+    <select id="type" aria-label="종류"><option>방탈출</option><option>식당</option><option>카페</option><option>기타</option></select>
+  </div>
+  <div id="placeBox">
+    <label id="placeLabel"></label>
+    <div class="row"><select id="saved" aria-label="다녀온 곳에서 선택"></select></div>
+    <div class="row"><input id="placeName"><button id="search">검색</button></div>
+    <div id="found"></div>
+    <div class="sub" id="picked"></div>
+  </div>
+  <div class="row" id="titleRow"><input id="title"></div>
+  <div class="row" id="teamRow"><select id="team" aria-label="팀"><option value="">한 팀으로 플레이</option><option>1팀</option><option>2팀</option><option>3팀</option></select></div>
+  <label>함께한 사람 (똑같이 나눠요. 팀을 나눴다면 이 팀만)</label>
+  <div class="chips" id="people"></div>
+  <button id="pickGoing">이 날짜 참석자 선택</button>
+  <label>실제로 결제한 사람과 금액 (예약금도 여기에)</label>
+  <div id="pays"></div>
+  <button id="addPay">+ 결제자</button>
+  <div class="row" style="margin-top:6px"><input id="each" type="number" inputmode="numeric" min="0" placeholder="1인당 금액"><button id="fill">나머지 사람 각자 결제로 추가</button></div>
+  <div id="sum" style="font-weight:700;margin:8px 0"></div>
+  <div class="err" id="error"></div>
+  <button class="pri" id="save">저장</button>
+</section>
+
+<section><h2>결제 내역</h2><div id="list"></div></section>
+
+<section>
+  <h2 id="resultTitle">정산 결과</h2>
+  <div class="sub">돈을 받은 사람이 확인해서 체크해요</div>
+  <div id="result"></div>
+  <div id="done"></div>
+  <h2 style="margin-top:14px">사람별 요약</h2>
+  <div id="summary"></div>
+  <h2 style="margin-top:14px">테마·항목별 상세</h2>
+  <div id="detail"></div>
+  <button class="pri" id="copy">카톡에 붙여넣게 복사</button>
+</section>
+</div>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.58.0/dist/umd/supabase.js"></script>
+<script>
+// ===== 설정 (키를 발급받으면 여기에 넣으세요) =====
+const SUPABASE_URL = 'https://znsffvbjvqxufoniqmcq.supabase.co';
+const SUPABASE_KEY = 'sb_publishable_zbf_c8eRrlhKKTdwG5sizg_l9bxwzAD';  // 공개용 키
+const SEARCH_URL = '';        // Supabase Edge Function 주소 (장소 검색용)
+// ===== 계산 =====
+function shares(amount, people, offset) {
+  const base = Math.floor(amount / people.length), rest = amount % people.length;
+  const out = {};
+  // 1원 단위 나머지는 건마다 돌아가며 부담
+  people.forEach((p, i) => out[p] = base + (((i - offset % people.length + people.length) % people.length) < rest ? 1 : 0));
+  return out;
+}
+// 사람별로 낸 돈(paid)과 내야 할 돈(owed). all은 1원 나머지 순번을 고정하기 위한 전체 내역
+function totals(items, all = items) {
+  const t = {};
+  const get = who => t[who] || (t[who] = {paid: 0, owed: 0});
+  items.forEach(it => {
+    it.pays.forEach(p => get(p.who).paid += p.amount);
+    const s = shares(it.total - it.discount, it.people, all.indexOf(it));
+    for (const who in s) get(who).owed += s[who];
+  });
+  return t;
+}
+// 남은 잔액: 양수면 받을 돈, 음수면 보낼 돈. done은 송금 완료 기록
+function balances(items, all = items, done = []) {
+  const bal = {}, t = totals(items, all);
+  for (const who in t) bal[who] = t[who].paid - t[who].owed;
+  done.forEach(x => {
+    bal[x.from] = (bal[x.from] || 0) + x.amount;
+    bal[x.to] = (bal[x.to] || 0) - x.amount;
+  });
+  return bal;
+}
+function settle(items, all = items, done = []) {
+  const bal = balances(items, all, done);
+  const get = [], give = [];
+  for (const who in bal) {
+    if (bal[who] > 0) get.push({who, v: bal[who]});
+    if (bal[who] < 0) give.push({who, v: -bal[who]});
+  }
+  const out = [];
+  while (get.length && give.length) {
+    get.sort((a, b) => b.v - a.v); give.sort((a, b) => b.v - a.v);
+    const v = Math.min(get[0].v, give[0].v);
+    out.push({from: give[0].who, to: get[0].who, amount: v});
+    get[0].v -= v; give[0].v -= v;
+    if (!get[0].v) get.shift();
+    if (!give[0].v) give.shift();
+  }
+  return out;
+}
+// ===== 화면 =====
+const $ = id => document.getElementById(id);
+const won = v => v.toLocaleString('ko-KR') + '원';
+let data = {members: [], items: [], done: [], attendance: []};
+let me = '', userId = '';
+let picked = new Set(), pays = [{who: '', amount: ''}], editing = null;
+let view = '';  // '' = 전체
+let month = '';  // 달력에 보이는 달 (YYYY-MM)
+const today = () => new Date().toLocaleDateString('sv-SE');
+const hasPlace = type => type !== '기타';
+const shown = () => data.items.filter(it => !view || it.date === view);
+const dayLabel = d => new Date(d + 'T00:00').toLocaleDateString('ko-KR', {year: 'numeric', month: 'long', day: 'numeric', weekday: 'short'});
+$('date').value = today();
+month = today().slice(0, 7);
+$('attDate').value = today();
+
+function renderCalendar(dates) {
+  const [y, m] = month.split('-').map(Number);
+  $('month').textContent = `${y}년 ${m}월`;
+  const cells = [...'일월화수목금토'].map(w => el('span', w));
+  for (let i = new Date(y, m - 1, 1).getDay(); i > 0; i--) cells.push(el('span', ''));
+  for (let day = 1; day <= new Date(y, m, 0).getDate(); day++) {
+    const key = `${month}-${String(day).padStart(2, '0')}`;
+    if (!dates.includes(key)) { cells.push(el('span', String(day))); continue; }
+    const b = el('button', String(day), key === view ? 'on' : '');
+    b.onclick = () => { view = view === key ? '' : key; if (view && editing === null) $('date').value = view; if (view) $('attDate').value = view; render(); };
+    cells.push(b);
+  }
+  $('cal').replaceChildren(...cells);
+}
+function moveMonth(n) {
+  const [y, m] = month.split('-').map(Number);
+  month = new Date(y, m - 1 + n, 1).toLocaleDateString('sv-SE').slice(0, 7);
+  render();
+}
+$('prev').onclick = () => moveMonth(-1);
+$('next').onclick = () => moveMonth(1);
+$('all').onclick = () => { view = ''; render(); };
+
+function el(tag, text, cls) {
+  const e = document.createElement(tag);
+  if (text !== undefined) e.textContent = text;
+  if (cls) e.className = cls;
+  return e;
+}
+
+const kindTag = (it, p) => it.type === '방탈출' ? ` (${p.kind || '종류 미입력'})` : '';
+// 한 건에서 누가 어떻게 냈고, 1인당 얼마인지
+function detailLines(it) {
+  const s = shares(it.total - it.discount, it.people, data.items.indexOf(it));
+  const each = [...new Set(Object.values(s))].sort((a, b) => a - b).map(won).join('~');
+  return [
+    `${view ? '' : it.date + ' '}[${it.type}] ${label(it)}`,
+    ...it.pays.map(p => `${p.who} ${won(p.amount)} 냄${kindTag(it, p)}`),
+    `1인당 ${each} (${it.people.join(', ')})`,
+  ];
+}
+// 지금 보는 범위의 송금 기록 ('' = 전체에서 체크한 것)
+const shownDone = () => data.done.filter(x => !view || x.date === view);
+// 전체 보기에서 이미 함께 정산한 날짜인지
+const mergedDay = () => !!view && data.done.some(x => !x.date && x.covers.includes(view));
+const remaining = () => mergedDay() ? [] : settle(shown(), data.items, shownDone());
+const byDate = () => shown().sort((a, b) => a.date.localeCompare(b.date));
+let place = null;  // 입력 중인 장소
+const placeName = it => it.place ? it.place.name : '';
+const label = it => it.type === '방탈출' ? [placeName(it), it.title, it.team].filter(Boolean).join(' · ') : placeName(it) || it.title;
+const mapLink = p => {
+  const a = el('a', '네이버 지도에서 보기');
+  a.href = 'https://map.naver.com/p/search/' + encodeURIComponent([p.name, p.address].filter(Boolean).join(' '));
+  a.target = '_blank'; a.rel = 'noopener';
+  return a;
+};
+// 같은 종류+이름+주소는 한 곳으로
+function uniquePlaces(items) {
+  const m = new Map();
+  items.forEach(it => {
+    if (!it.place) return;
+    const key = [it.type, it.place.name, it.place.address || ''].join('|');
+    if (!m.has(key)) m.set(key, {...it.place, type: it.type, visits: []});
+    m.get(key).visits.push(it);
+  });
+  return [...m.values()];
+}
+function renderForm() {
+  const type = $('type').value;
+  $('placeBox').hidden = !hasPlace(type);
+  $('titleRow').hidden = type === '식당' || type === '카페';
+  $('teamRow').hidden = type !== '방탈출';
+  $('title').placeholder = type === '방탈출' ? '테마명' : '내용 (예: 택시비)';
+  if (!hasPlace(type)) return;
+  const what = type === '방탈출' ? '방탈출 카페' : type;
+  $('placeLabel').textContent = what;
+  $('placeName').placeholder = what + ' 이름';
+  const known = uniquePlaces(data.items).filter(p => p.type === type);
+  $('saved').replaceChildren(new Option('다녀온 곳에서 선택', ''), ...known.map((p, i) => new Option(p.name, i)));
+  $('saved').onchange = () => { const p = known[$('saved').value]; if (p) choose(p); };
+}
+function choose(p) {
+  place = {name: p.name};
+  for (const k of ['address', 'lat', 'lng']) if (p[k]) place[k] = p[k];
+  $('placeName').value = p.name;
+  $('picked').textContent = p.address || '';
+  $('found').replaceChildren();
+}
+function clearPlace() {
+  place = null; $('placeName').value = ''; $('picked').textContent = ''; $('found').replaceChildren();
+}
+async function searchPlace() {
+  const q = $('placeName').value.trim();
+  if (!q) return;
+  if (!SEARCH_URL) {
+    $('found').replaceChildren(el('div', '아직 앱 안 검색이 연결되지 않았어요. 이름을 직접 적어도 돼요.', 'sub'), mapLink({name: q}));
+    return;
+  }
+  $('found').replaceChildren(el('div', '찾는 중…', 'sub'));
+  try {
+    const res = await fetch(SEARCH_URL + '?q=' + encodeURIComponent(q));
+    if (!res.ok) throw new Error(res.status);
+    const items = (await res.json()).items || [];
+    $('found').replaceChildren(...items.map(r => {
+      const name = new DOMParser().parseFromString(r.title, 'text/html').body.textContent;
+      const p = {name, address: r.roadAddress || r.address, lat: r.mapy / 1e7, lng: r.mapx / 1e7};
+      const btn = el('button', `${p.name} (${p.address})`, 'result');
+      btn.onclick = () => choose(p);
+      return btn;
+    }));
+    if (!items.length) $('found').append(el('div', '검색 결과가 없어요. 지역명을 같이 넣어보세요.', 'sub'));
+  } catch (e) {
+    $('found').replaceChildren(el('div', '검색에 실패했어요. 이름을 직접 적어주세요.', 'sub'));
+  }
+}
+
+const updateSum = () => $('sum').textContent = '전체 금액 (자동 합계): ' + won(pays.reduce((s, p) => s + (Number(p.amount) || 0), 0));
+const goingOn = date => data.attendance.filter(a => a.date === date && a.going).map(a => a.name);
+function renderAttendance() {
+  const date = $('attDate').value;
+  const mine = data.attendance.find(a => a.date === date && a.name === me);
+  $('go').className = 'chip' + (mine && mine.going ? ' on' : '');
+  $('nogo').className = 'chip' + (mine && !mine.going ? ' on' : '');
+  const no = data.attendance.filter(a => a.date === date && !a.going).map(a => a.name);
+  const unknown = data.members.filter(m => !data.attendance.some(a => a.date === date && a.name === m));
+  const yes = goingOn(date);
+  $('attList').textContent = `참석 ${yes.length}명: ${yes.join(', ') || '-'} / 불참: ${no.join(', ') || '-'} / 미응답: ${unknown.join(', ') || '-'}`;
+}
+function render() {
+  updateSum();
+  renderAttendance();
+  renderForm();
+  $('members').replaceChildren(...data.members.map(m => el('span', m, 'chip')));
+  $('who').textContent = `${me}님으로 들어왔어요`;
+  $('people').replaceChildren(...data.members.map(m => {
+    const b = el('button', m, 'chip' + (picked.has(m) ? ' on' : ''));
+    b.onclick = () => { picked.has(m) ? picked.delete(m) : picked.add(m); render(); };
+    return b;
+  }));
+  $('pays').replaceChildren(...pays.map((p, i) => {
+    const row = el('div', undefined, 'row'), sel = el('select'), inp = el('input'), del = el('button', '✕');
+    sel.append(new Option('누가?', ''), ...data.members.map(m => new Option(m, m)));
+    sel.value = p.who; sel.onchange = () => p.who = sel.value;
+    inp.type = 'number'; inp.inputMode = 'numeric'; inp.placeholder = '금액'; inp.value = p.amount;
+    inp.oninput = () => { p.amount = inp.value; updateSum(); };
+    del.onclick = () => { pays.splice(i, 1); render(); };
+    const kind = el('select');
+    kind.setAttribute('aria-label', '결제 방식');
+    kind.append(new Option('현장결제', '현장결제'), new Option('예약금', '예약금'));
+    kind.value = p.kind || '현장결제'; kind.onchange = () => p.kind = kind.value;
+    row.append(sel, ...($('type').value === '방탈출' ? [kind] : []), inp, del);
+    return row;
+  }));
+  const dates = [...new Set(data.items.map(it => it.date))].sort().reverse();
+  if (!dates.includes(view)) view = '';
+  renderCalendar(dates);
+  const items = shown().sort((a, b) => b.date.localeCompare(a.date));
+  let lastDate = '';
+  $('list').replaceChildren(...items.flatMap(it => {
+    const head = it.date !== lastDate ? [el('h2', dayLabel(lastDate = it.date))] : [];
+    const d = el('div', undefined, 'item');
+    d.append(
+      el('div', `[${it.type}] ${label(it)} · ${won(it.total - it.discount)}`),
+      el('div', `함께: ${it.people.join(', ')}`, 'sub'),
+      el('div', `결제: ${it.pays.map(p => p.who + ' ' + won(p.amount) + kindTag(it, p)).join(', ')}`, 'sub'));
+    const edit = el('button', '수정'), del = el('button', '삭제');
+    edit.onclick = () => {
+      editing = it.id;
+      for (const k of ['date', 'type', 'title']) $(k).value = it[k];
+      clearPlace();
+      if (it.place) choose(it.place);
+      $('team').value = it.team || '';
+      picked = new Set(it.people);
+      pays = it.pays.map(p => ({...p}));
+      $('formTitle').textContent = '결제 수정';
+      render(); $('formTitle').scrollIntoView();
+    };
+    del.onclick = () => {
+      if (!confirm('삭제할까요?')) return;
+      change(db.from('items').delete().eq('id', it.id)).then(ok => { if (ok && editing === it.id) { clearForm(); render(); } });
+    };
+    d.append(edit, ' ', del);
+    return [...head, d];
+  }));
+  if (!items.length) $('list').append(el('div', '아직 없어요', 'sub'));
+  $('resultTitle').textContent = `정산 결과 (${view ? dayLabel(view) : '전체'})`;
+  const bal = balances(shown(), data.items, shownDone());
+  $('summary').replaceChildren(...Object.entries(totals(shown(), data.items)).map(([who, v]) => {
+    const diff = mergedDay() ? v.paid - v.owed : bal[who];
+    const d = el('div', undefined, 'item');
+    d.append(
+      el('div', `${who}: ${diff > 0 ? won(diff) + ' 받기' : diff < 0 ? won(-diff) + ' 보내기' : '정산 끝'}`),
+      el('div', `낸 돈 ${won(v.paid)} · 쓴 돈 ${won(v.owed)}`, 'sub'));
+    return d;
+  }));
+  $('detail').replaceChildren(...byDate().map(it => {
+    const [head, ...lines] = detailLines(it);
+    const d = el('div', undefined, 'item');
+    d.append(el('div', head), ...lines.map(x => el('div', x, 'sub')));
+    return d;
+  }));
+  if (!shown().length) $('detail').append(el('div', '아직 없어요', 'sub'));
+  const t = remaining();
+  $('result').replaceChildren(...t.map(x => {
+    const row = el('label', undefined, 'item');
+    const text = `${x.from} → ${x.to}  ${won(x.amount)}`;
+    if (x.to !== me) {
+      row.append(el('div', text), el('div', `${x.to}님이 받으면 체크해요`, 'sub'));
+      return row;
+    }
+    const box = el('input');
+    box.type = 'checkbox';
+    box.onchange = () => {
+      box.disabled = true;
+      const covers = view ? [view] : [...new Set(data.items.map(it => it.date))];
+      change(db.from('done').insert({date: view, from_name: x.from, to_name: x.to, amount: x.amount, covers}));
+    };
+    row.append(box, ` ${text} 받았어요`);
+    return row;
+  }));
+  if (!t.length) $('result').append(el('div', mergedDay() ? '전체 정산에서 함께 처리한 날이에요. 전체 보기에서 확인해 주세요.'
+    : shownDone().length ? '🎉 정산 완료!' : '보낼 돈이 없어요', 'sub'));
+  $('done').replaceChildren(...shownDone().map(x => {
+    const row = el('div', `✅ ${x.from} → ${x.to}  ${won(x.amount)} `, 'sub'), undo = el('button', '취소');
+    undo.onclick = () => change(db.from('done').delete().eq('id', x.id));
+    if (x.to === me) row.append(undo);
+    return row;
+  }));
+}
+function clearForm() {
+  editing = null; picked = new Set(); pays = [{who: '', amount: ''}];
+  ['title', 'each'].forEach(k => $(k).value = '');
+  clearPlace();
+  $('team').value = '';
+  $('error').textContent = ''; $('formTitle').textContent = '결제 추가';
+}
+$('type').onchange = () => { clearPlace(); $('title').value = ''; render(); };
+$('search').onclick = searchPlace;
+$('placeName').onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) searchPlace(); };
+$('addPay').onclick = () => { pays.push({who: '', amount: ''}); render(); };
+$('fill').onclick = () => {
+  const each = Number($('each').value);
+  const done = pays.filter(p => p.who || p.amount);
+  const others = data.members.filter(m => picked.has(m) && !done.some(p => p.who === m));
+  if (!Number.isInteger(each) || each <= 0 || !others.length) return $('error').textContent = '함께한 사람과 1인당 금액을 확인해 주세요.';
+  pays = done.concat(others.map(who => ({who, amount: each, kind: '현장결제'})));
+  $('error').textContent = ''; render();
+};
+$('save').onclick = async () => {
+  const people = data.members.filter(m => picked.has(m));
+  const list = pays.filter(p => p.who || p.amount).map(p => ({who: p.who, amount: Number(p.amount), kind: $('type').value === '방탈출' ? p.kind || '현장결제' : '현장결제'}));
+  const total = list.reduce((s, p) => s + p.amount, 0), discount = 0;
+  let msg = '';
+  const type = $('type').value, name = $('placeName').value.trim();
+  const title = type === '식당' || type === '카페' ? '' : $('title').value.trim();
+  if (hasPlace(type) && !name) msg = (type === '방탈출' ? '방탈출 카페' : type) + ' 이름을 적거나 골라주세요.';
+  else if (!hasPlace(type) && !title) msg = '내용을 적어주세요.';
+  else if (type === '방탈출' && !title) msg = '테마명을 적어주세요.';
+  else if (!$('date').value) msg = '날짜를 골라주세요.';
+  else if (!people.length) msg = '함께한 사람을 골라주세요.';
+  else if (list.some(p => !p.who || !Number.isInteger(p.amount) || p.amount <= 0)) msg = '결제자와 금액을 모두 입력해 주세요.';
+  else if (!list.length) msg = '결제자와 금액을 입력해 주세요.';
+  if (msg) return $('error').textContent = msg;
+  const item = {date: $('date').value, type, title, total, discount, people, pays: list};
+  // 검색해서 고른 뒤 이름을 바꾸면 좌표는 버림
+  if (hasPlace(type)) item.place = place && place.name === name ? place : {name};
+  item.team = type === '방탈출' ? $('team').value : '';
+  // 1·2팀을 새로 저장하면 같은 카페·테마로 다음 팀 입력을 이어감
+  const next = editing === null && {'1팀': '2팀', '2팀': '3팀'}[item.team];
+  $('save').disabled = true;
+  const ok = await change(editing === null
+    ? db.from('items').insert({data: item})
+    : db.from('items').update({data: item}).eq('id', editing).select().single());
+  $('save').disabled = false;
+  if (!ok) return;
+  if (view) view = item.date;
+  month = item.date.slice(0, 7);
+  clearForm();
+  if (next) {
+    choose(item.place); $('title').value = item.title; $('team').value = next;
+  }
+  render();
+  if (next) {
+    $('error').textContent = `${item.team} 저장 완료. 이어서 ${next}의 금액, 사람, 결제자를 입력해 주세요. `;
+    if (next === '3팀') {
+      const stop = el('button', '3팀은 없어요');
+      stop.onclick = () => { clearForm(); render(); };
+      $('error').append(stop);
+    }
+  }
+};
+$('copy').onclick = () => {
+  const text = `🔐 정산 (${view ? dayLabel(view) : '전체'})\n\n`
+    + byDate().map(it => detailLines(it).join('\n')).join('\n\n')
+    + '\n\n💸 보낼 돈\n' + remaining().map(x => `${x.from} → ${x.to} ${won(x.amount)}`).join('\n');
+  navigator.clipboard.writeText(text).then(() => alert('복사했어요'), () => prompt('복사해서 쓰세요', text));
+};
+$('pickGoing').onclick = () => {
+  const yes = goingOn($('date').value);
+  if (!yes.length) return $('error').textContent = '이 날짜에 참석으로 표시한 사람이 없어요.';
+  picked = new Set(yes); $('error').textContent = ''; render();
+};
+$('attDate').onchange = () => { if (!$('attDate').value) return; $('date').value = $('attDate').value; render(); };
+async function attend(going) {
+  const date = $('attDate').value;
+  if (date) await change(db.from('attendance').upsert({date, user_id: userId, going}));
+}
+$('go').onclick = () => attend(true);
+$('nogo').onclick = () => attend(false);
+
+// ===== 서버 =====
+const db = window.supabase && window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+const fail = msg => { $('status').textContent = msg; };
+function screen(id) { ['login', 'join', 'app'].forEach(x => $(x).hidden = x !== id); }
+
+async function load() {
+  const res = await Promise.all([
+    db.from('profiles').select('id,nickname').order('nickname'),
+    db.from('items').select('id,data').order('created_at').order('id'),
+    db.from('done').select('*').order('created_at'),
+    db.from('attendance').select('date,user_id,going'),
+  ]);
+  const error = res.find(r => r.error);
+  if (error) { fail('불러오기 실패: ' + error.error.message); return false; }
+  const [profiles, items, done, att] = res.map(r => r.data);
+  const names = Object.fromEntries(profiles.map(p => [p.id, p.nickname]));
+  me = names[userId] || '';
+  data = {
+    members: profiles.map(p => p.nickname),
+    items: items.map(r => ({...r.data, id: r.id})),
+    done: done.map(r => ({id: r.id, date: r.date, from: r.from_name, to: r.to_name, amount: r.amount, covers: r.covers})),
+    attendance: att.map(a => ({date: a.date, going: a.going, name: names[a.user_id]})),
+  };
+  return true;
+}
+async function change(query) {
+  fail('');
+  const {error} = await query;
+  if (error) alert('저장하지 못했어요: ' + error.message);
+  if (await load()) render();
+  return !error;
+}
+async function start() {
+  if (!db) return fail('접속에 필요한 파일을 불러오지 못했어요. 새로고침해 주세요.');
+  const urlError = new URLSearchParams(location.hash.slice(1) || location.search).get('error_description');
+  if (urlError) fail('로그인 실패: ' + urlError);
+  const {data: {session}} = await db.auth.getSession();
+  if (!session) return screen('login');
+  userId = session.user.id;
+  if (!await load()) return;
+  if (!me) return screen('join');
+  screen('app'); render();
+}
+$('kakao').onclick = async () => {
+  const {error} = await db.auth.signInWithOAuth({provider: 'kakao', options: {redirectTo: location.origin + location.pathname}});
+  if (error) fail('로그인 실패: ' + error.message);
+};
+$('joinBtn').onclick = async () => {
+  const nick = $('nick').value.trim();
+  if (!nick) return fail('닉네임을 적어주세요.');
+  const {error} = await db.rpc('join_club', {p_nick: nick, p_code: $('code').value.trim()});
+  if (error) return fail(error.message.includes('wrong_code') ? '초대 코드가 달라요.' : error.code === '23505' ? '이미 있는 닉네임이에요.' : '실패: ' + error.message);
+  fail(''); start();
+};
+$('logout').onclick = async () => { await db.auth.signOut(); location.reload(); };
+document.addEventListener('visibilitychange', async () => { if (!document.hidden && me && await load()) render(); });
+start();
+</script>
+</body>
+</html>
