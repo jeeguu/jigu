@@ -31,6 +31,14 @@ label{display:block;color:var(--sub);font-size:13px;margin:10px 0 4px}
 .result{display:block;width:100%;text-align:left;margin-bottom:4px}
 a{color:var(--pri)}
 [hidden]{display:none!important}
+.tx{color:var(--fg);font-size:15px;margin:0;display:flex;align-items:center;gap:12px;border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:8px}
+.tx.mine{border:2px solid var(--pri)}
+#copy{margin-top:10px}
+.tx input{width:24px;height:24px;flex:none}
+.tx .amt{margin-left:auto;font-size:18px;font-weight:800;white-space:nowrap}
+details.item summary{cursor:pointer;display:flex;justify-content:space-between;gap:8px}
+details.item summary b{white-space:nowrap}
+details.item>div{margin:4px 0}
 .sub{color:var(--sub);font-size:13px}.err{color:var(--err);font-size:13px;margin:6px 0}
 </style>
 </head>
@@ -100,17 +108,13 @@ a{color:var(--pri)}
   <button class="pri" id="save">저장</button>
 </section>
 
-<section><h2>결제 내역</h2><div id="list"></div></section>
+<section><h2>결제 내역</h2><div class="sub">누르면 누가 냈는지 보여요</div><div id="list"></div></section>
 
 <section>
   <h2 id="resultTitle">정산 결과</h2>
   <div class="sub">돈을 받은 사람이 확인해서 체크해요</div>
   <div id="result"></div>
   <div id="done"></div>
-  <h2 style="margin-top:14px">사람별 요약</h2>
-  <div id="summary"></div>
-  <h2 style="margin-top:14px">테마·항목별 상세</h2>
-  <div id="detail"></div>
   <button class="pri" id="copy">카톡에 붙여넣게 복사</button>
 </section>
 </div>
@@ -345,11 +349,11 @@ function render() {
   let lastDate = '';
   $('list').replaceChildren(...items.flatMap(it => {
     const head = it.date !== lastDate ? [el('h2', dayLabel(lastDate = it.date))] : [];
-    const d = el('div', undefined, 'item');
-    d.append(
-      el('div', `[${it.type}] ${label(it)} · ${won(it.total - it.discount)}`),
-      el('div', `함께: ${it.people.join(', ')}`, 'sub'),
-      el('div', `결제: ${it.pays.map(p => p.who + ' ' + won(p.amount) + kindTag(it, p)).join(', ')}`, 'sub'));
+    const d = el('details', undefined, 'item'), sum = el('summary');
+    sum.append(el('span', `${label(it)}`), el('b', won(it.total - it.discount)));
+    d.append(sum,
+      el('div', `${it.type} · ${it.people.length}명: ${it.people.join(', ')}`, 'sub'),
+      ...it.pays.map(p => el('div', `${p.who} ${won(p.amount)} 냄${kindTag(it, p)}`, 'sub')));
     const edit = el('button', '수정'), del = el('button', '삭제');
     edit.onclick = () => {
       editing = it.id;
@@ -371,38 +375,26 @@ function render() {
   }));
   if (!items.length) $('list').append(el('div', '아직 없어요', 'sub'));
   $('resultTitle').textContent = `정산 결과 (${view ? dayLabel(view) : '전체'})`;
-  const bal = balances(shown(), data.items, shownDone());
-  $('summary').replaceChildren(...Object.entries(totals(shown(), data.items)).map(([who, v]) => {
-    const diff = mergedDay() ? v.paid - v.owed : bal[who];
-    const d = el('div', undefined, 'item');
-    d.append(
-      el('div', `${who}: ${diff > 0 ? won(diff) + ' 받기' : diff < 0 ? won(-diff) + ' 보내기' : '정산 끝'}`),
-      el('div', `낸 돈 ${won(v.paid)} · 쓴 돈 ${won(v.owed)}`, 'sub'));
-    return d;
-  }));
-  $('detail').replaceChildren(...byDate().map(it => {
-    const [head, ...lines] = detailLines(it);
-    const d = el('div', undefined, 'item');
-    d.append(el('div', head), ...lines.map(x => el('div', x, 'sub')));
-    return d;
-  }));
-  if (!shown().length) $('detail').append(el('div', '아직 없어요', 'sub'));
   const t = remaining();
+  // 내가 관련된 것부터
+  t.sort((a, b) => (b.from === me || b.to === me) - (a.from === me || a.to === me));
   $('result').replaceChildren(...t.map(x => {
-    const row = el('label', undefined, 'item');
-    const text = `${x.from} → ${x.to}  ${won(x.amount)}`;
-    if (x.to !== me) {
-      row.append(el('div', text), el('div', `${x.to}님이 받으면 체크해요`, 'sub'));
-      return row;
+    const mine = x.from === me || x.to === me;
+    const row = el('label', undefined, 'tx' + (mine ? ' mine' : ''));
+    const who = el('div');
+    who.append(el('div', `${x.from} → ${x.to}`), el('div',
+      x.to === me ? '받았으면 체크하세요' : x.from === me ? `내가 ${x.to}님에게 보낼 돈` : `${x.to}님이 확인해요`, 'sub'));
+    if (x.to === me) {
+      const box = el('input');
+      box.type = 'checkbox';
+      box.onchange = () => {
+        box.disabled = true;
+        const covers = view ? [view] : [...new Set(data.items.map(it => it.date))];
+        change(db.from('done').insert({date: view, from_name: x.from, to_name: x.to, amount: x.amount, covers}));
+      };
+      row.append(box);
     }
-    const box = el('input');
-    box.type = 'checkbox';
-    box.onchange = () => {
-      box.disabled = true;
-      const covers = view ? [view] : [...new Set(data.items.map(it => it.date))];
-      change(db.from('done').insert({date: view, from_name: x.from, to_name: x.to, amount: x.amount, covers}));
-    };
-    row.append(box, ` ${text} 받았어요`);
+    row.append(who, el('span', won(x.amount), 'amt'));
     return row;
   }));
   if (!t.length) $('result').append(el('div', mergedDay() ? '전체 정산에서 함께 처리한 날이에요. 전체 보기에서 확인해 주세요.'
