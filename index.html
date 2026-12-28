@@ -1,0 +1,79 @@
+-- 방탈출 정산: Supabase SQL Editor에 통째로 붙여넣고 Run (한 번만)
+
+-- 초대 코드: 아래 '바꿔주세요'를 우리만 아는 긴 코드로 꼭 바꾸세요
+create table public.invite (code text primary key);
+insert into public.invite values ('jigu');
+
+create table public.profiles (
+  id uuid primary key references auth.users on delete cascade,
+  nickname text not null unique check (char_length(nickname) between 1 and 10)
+);
+create table public.items (
+  id uuid primary key default gen_random_uuid(),
+  data jsonb not null,
+  created_at timestamptz not null default now()
+);
+create table public.attendance (
+  date date not null,
+  user_id uuid not null references public.profiles on delete cascade,
+  going boolean not null,
+  primary key (date, user_id)
+);
+create table public.done (
+  id uuid primary key default gen_random_uuid(),
+  date text not null default '',
+  from_name text not null,
+  to_name text not null,
+  amount integer not null check (amount > 0),
+  covers jsonb not null default '[]',
+  created_at timestamptz not null default now()
+);
+
+create function public.my_nickname() returns text
+language sql stable security definer set search_path = ''
+as $$ select nickname from public.profiles where id = auth.uid() $$;
+
+-- 초대 코드가 맞아야만 멤버가 됨
+create function public.join_club(p_nick text, p_code text) returns void
+language plpgsql security definer set search_path = ''
+as $$
+begin
+  if auth.uid() is null then raise exception 'login_required'; end if;
+  if not exists (select 1 from public.invite where code = p_code) then
+    raise exception 'wrong_code';
+  end if;
+  insert into public.profiles (id, nickname) values (auth.uid(), btrim(p_nick));
+end $$;
+revoke execute on function public.join_club(text, text) from public, anon;
+grant execute on function public.join_club(text, text) to authenticated;
+
+-- 접근 권한 (RLS)
+alter table public.invite enable row level security;      -- 정책 없음 = 아무도 못 읽음
+alter table public.profiles enable row level security;
+alter table public.items enable row level security;
+alter table public.attendance enable row level security;
+alter table public.done enable row level security;
+
+revoke all on public.invite, public.profiles, public.items, public.attendance, public.done from anon, authenticated;
+grant select on public.profiles to authenticated;
+grant select, insert, update, delete on public.items to authenticated;
+grant select, insert, update on public.attendance to authenticated;
+grant select, insert, delete on public.done to authenticated;
+
+create policy p_read on public.profiles for select to authenticated
+  using (public.my_nickname() is not null);
+create policy i_all on public.items for all to authenticated
+  using (public.my_nickname() is not null) with check (public.my_nickname() is not null);
+create policy a_read on public.attendance for select to authenticated
+  using (public.my_nickname() is not null);
+create policy a_add on public.attendance for insert to authenticated
+  with check (user_id = auth.uid());
+create policy a_edit on public.attendance for update to authenticated
+  using (user_id = auth.uid()) with check (user_id = auth.uid());
+create policy d_read on public.done for select to authenticated
+  using (public.my_nickname() is not null);
+-- 정산 확인/취소는 돈을 받는 사람만
+create policy d_add on public.done for insert to authenticated
+  with check (to_name = public.my_nickname());
+create policy d_del on public.done for delete to authenticated
+  using (to_name = public.my_nickname());
