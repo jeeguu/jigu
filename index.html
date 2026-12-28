@@ -61,7 +61,7 @@ details.item>div{margin:4px 0}
 <section id="join" hidden>
   <h2>처음 오셨네요</h2>
   <div class="row"><input id="nick" maxlength="10" placeholder="닉네임 (나중에 못 바꿔요)"></div>
-  <div class="row"><input id="code" placeholder="bangtaljam"></div>
+  <div class="row"><input id="code" placeholder="초대 코드"></div>
   <button class="pri" id="joinBtn">들어가기</button>
 </section>
 
@@ -357,12 +357,44 @@ function render() {
     // 이 결제 한 건만 따졌을 때 누가 누구에게 줘야 하는지
     const gives = settle([it], data.items).map(x => `${x.from} → ${x.to} ${won(x.amount)} 줘야함`);
     if (!gives.length) gives.push('주고받을 돈 없음');
-    short.append(...gives.map(x => el('div', x)));
+    // 결제 한 건만 미리 정산한 기록은 covers에 그 결제 id가 들어감
+    const rows = settle([it], data.items).map(x => {
+      const paid = doneOn(it.date).find(v => v.covers.includes(it.id) && v.from === x.from && v.to === x.to);
+      const merged = doneOn(it.date).some(v => v.covers.length === 1 && v.from === x.from && v.to === x.to);
+      return {...x, paid, merged};
+    });
+    short.append(...gives.map((x, n) => el('div', rows[n] && rows[n].paid ? `✅ ${x.replace(' 줘야함', ' 정산함')}` : x)));
+    const checks = rows.map(x => {
+      const row = el('label', undefined, 'tx'), text = el('div');
+      const who = `${x.from} → ${x.to}`;
+      if (x.paid) {
+        text.append(el('div', `✅ ${who} ${won(x.paid.amount)} 정산함`));
+        if (x.paid.amount !== x.amount) text.append(el('div', `지금 계산은 ${won(x.amount)}이에요. 차액은 정산 결과에 반영돼요.`, 'sub'));
+      } else text.append(el('div', `${who} ${won(x.amount)}`));
+      if (!x.paid && (x.merged || !remainingOn(it.date).length)) {
+        text.append(el('div', '아래 정산 결과에서 이미 처리했어요', 'sub'));
+      } else if (x.to !== me) {
+        if (!x.paid) text.append(el('div', `${x.to}님이 받으면 체크해요`, 'sub'));
+      } else {
+        const box = el('input');
+        box.type = 'checkbox'; box.checked = !!x.paid;
+        box.onchange = () => {
+          box.disabled = true;
+          change(box.checked
+            ? db.from('done').insert({date: it.date, from_name: x.from, to_name: x.to, amount: x.amount, covers: [it.date, it.id]})
+            : db.from('done').delete().eq('id', x.paid.id));
+        };
+        if (!x.paid) text.append(el('div', '먼저 받았으면 체크하세요', 'sub'));
+        row.append(box);
+      }
+      row.append(text);
+      return row;
+    });
     sum.append(el('b', label(it)), short);
     d.append(sum,
       ...it.pays.map(p => el('div', `${p.who} ${won(p.amount)} 냄${kindTag(it, p)}`, 'sub')),
       el('hr'),
-      ...gives.map(x => el('div', x)));
+      ...(checks.length ? checks : gives.map(x => el('div', x))));
     const edit = el('button', '수정'), del = el('button', '삭제');
     edit.onclick = () => {
       editing = it.id;
