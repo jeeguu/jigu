@@ -341,7 +341,7 @@ function render() {
   const dates = [...new Set(data.items.map(it => it.date))].sort().reverse();
   if (!dates.includes(view)) view = dates[0] || '';
   renderCalendar(dates);
-  const joined = data.members.filter(m => shown().some(it => it.people.includes(m)));
+  const joined = [...new Set(shown().flatMap(it => it.people))];  // 탈퇴·삭제된 이름도 기록대로
   $('joined').textContent = view ? `${dayLabel(view)} 참여 ${joined.length}명: ${joined.join(', ')}` : '';
   const items = shown().sort((a, b) => b.date.localeCompare(a.date));
   let lastDate = '';
