@@ -321,7 +321,7 @@ function renderForm() {
   const what = type === '방탈출' ? '방탈출 카페' : type;
   $('placeLabel').textContent = what;
   $('placeName').placeholder = what + ' 이름';
-  const known = uniquePlaces(data.items).filter(p => p.type === type);
+  const known = uniquePlaces(data.items).filter(p => p.type === type).sort((a, b) => a.name.localeCompare(b.name, 'ko'));  // ㄱㄴㄷ 순
   $('saved').replaceChildren(new Option('다녀온 곳에서 선택', ''), ...known.map((p, i) => new Option(p.name, i)));
   $('saved').onchange = () => { const p = known[$('saved').value]; if (p) choose(p); };
 }
