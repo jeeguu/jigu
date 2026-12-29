@@ -123,6 +123,12 @@ details.item>div{margin:4px 0}
   <div id="done"></div>
   <button class="pri" id="copy">카톡에 붙여넣게 복사</button>
 </section>
+
+<section>
+  <h2>💸 오늘의 지출 랭킹</h2>
+  <div class="sub" id="spentTotal"></div>
+  <div id="spent"></div>
+</section>
 <div class="row" style="justify-content:space-between;align-items:center"><span class="sub" id="who"></span><button id="logout">로그아웃</button></div>
 </div>
 </main>
@@ -466,6 +472,15 @@ function render() {
   }));
   if (!items.length) $('list').append(el('div', '아직 없어요', 'sub'));
   $('resultTitle').textContent = view ? `정산 결과 (${dayLabel(view)})` : '정산 결과';
+  // 재미용: 그날 1인당 쓴 돈 (내 몫 기준, 낸 돈이 아님)
+  const spent = Object.entries(totals(shown(), data.items)).filter(([, v]) => v.owed).sort((a, b) => b[1].owed - a[1].owed);
+  $('spentTotal').textContent = spent.length ? `다 같이 ${won(spent.reduce((n, [, v]) => n + v.owed, 0))} 썼어요` : '아직 없어요';
+  $('spent').replaceChildren(...spent.map(([who, v]) => {
+    const row = el('div', undefined, 'item');
+    row.style.display = 'flex'; row.style.justifyContent = 'space-between';
+    row.append(el('span', `${v.owed === spent[0][1].owed ? '👑 ' : ''}${who}`), el('b', won(v.owed)));
+    return row;
+  }));
   const t = remaining();
   // 내가 관련된 것부터
   t.sort((a, b) => (b.from === me || b.to === me) - (a.from === me || a.to === me));
