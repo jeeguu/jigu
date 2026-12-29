@@ -9,6 +9,7 @@
 @media (prefers-color-scheme:dark){:root{--bg:#111114;--card:#1c1c21;--fg:#f2f2f4;--sub:#a0a0aa;--line:#33333b;--pri:#8b85ff;--err:#ff7b72}}
 @media (prefers-color-scheme:dark){:root{color-scheme:dark}}
 *{box-sizing:border-box}
+#date{cursor:pointer}
 body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 system-ui,sans-serif}
 main{max-width:520px;margin:auto;padding:16px}
 h1{font-size:22px}h2{font-size:16px;margin:0 0 10px}
@@ -531,6 +532,8 @@ $('addGuest').onclick = async () => {
 };
 $('guestName').onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) $('addGuest').click(); };
 ['start', 'end'].forEach(k => $(k).onchange = () => { const t = toTime($(k).value); if (t !== null) $(k).value = t; });
+// 날짜 칸 어디를 눌러도 달력이 열림
+$('date').onclick = () => { try { $('date').showPicker(); } catch (e) {} };
 $('addPay').onclick = () => { pays.push({who: '', amount: ''}); render(); };
 $('fill').onclick = () => {
   const each = Number($('each').value), price = priceValue();
