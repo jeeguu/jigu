@@ -461,7 +461,7 @@ $('addPay').onclick = () => { pays.push({who: '', amount: ''}); render(); };
 $('fill').onclick = () => {
   const each = Number($('each').value);
   const done = pays.filter(p => p.who || p.amount);
-  const others = data.members.filter(m => picked.has(m) && !done.some(p => p.who === m));
+  const others = data.members.filter(m => picked.has(m) && !done.some(p => p.who === m && (Number(p.amount) > 0 || p.kind !== '예약금')));
   if (!Number.isInteger(each) || each <= 0 || !others.length) return $('error').textContent = '함께한 사람과 1인당 금액을 확인해 주세요.';
   pays = done.concat(others.map(who => ({who, amount: each, kind: '현장결제'})));
   $('error').textContent = ''; render();
@@ -478,8 +478,8 @@ $('save').onclick = async () => {
   else if (type === '방탈출' && !title) msg = '테마명을 적어주세요.';
   else if (!$('date').value) msg = '날짜를 골라주세요.';
   else if (!people.length) msg = '함께한 사람을 골라주세요.';
-  else if (list.some(p => !p.who || !Number.isInteger(p.amount) || p.amount <= 0)) msg = '결제자와 금액을 모두 입력해 주세요.';
-  else if (!list.length) msg = '결제자와 금액을 입력해 주세요.';
+  else if (list.some(p => !p.who || !Number.isInteger(p.amount) || p.amount < 0 || (p.amount === 0 && p.kind !== '예약금'))) msg = '결제자와 금액을 모두 입력해 주세요.';
+  else if (!list.length || !total) msg = '결제자와 금액을 입력해 주세요.';
   else if (!isAdmin && !people.includes(me) && !list.some(p => p.who === me)) msg = '내가 함께했거나 결제한 내역만 올릴 수 있어요.';
   if (msg) return $('error').textContent = msg;
   const item = {date: $('date').value, start: hasPlace(type) ? $('start').value : '', end: hasPlace(type) ? $('end').value : '', type, title, total, discount, people, pays: list};
