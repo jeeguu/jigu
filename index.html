@@ -100,6 +100,7 @@ details.item>div{margin:4px 0}
     <label>총 결제해야 할 금액 (현장결제 전이면 꼭 적어주세요)</label>
     <div class="row"><input id="price" type="number" inputmode="numeric" min="0" placeholder="예: 100000"></div>
   </div>
+  <label id="treatBox" style="color:var(--fg);font-size:15px"><input type="checkbox" id="treat"> 🎁 정산 안 함 (한 명이 쏨)</label>
   <label>함께한 사람 (똑같이 나눠요. 팀을 나눴다면 이 팀만)</label>
   <div class="chips" id="people"></div>
   <div id="guestBox" hidden>
@@ -156,6 +157,7 @@ function totals(items, all = items) {
   const get = who => t[who] || (t[who] = {paid: 0, owed: 0});
   items.forEach(it => {
     it.pays.forEach(p => get(p.who).paid += p.amount);
+    if (it.treat) return it.pays.forEach(p => get(p.who).owed += p.amount);
     const s = shares(it.total - it.discount, it.people, dayIndex(it, all));
     for (const who in s) get(who).owed += s[who];
   });
@@ -257,7 +259,7 @@ function detailLines(it) {
   return [
     `${view ? '' : it.date + ' '}${timeText(it) ? timeText(it) + ' ' : ''}[${it.type}] ${label(it)}`,
     ...it.pays.map(p => `${p.who} ${won(p.amount)} 냄${kindTag(it, p)}`),
-    `1인당 ${each} (${it.people.join(', ')})`,
+    it.treat ? `${treatText(it)} (${it.people.join(', ')})` : `1인당 ${each} (${it.people.join(', ')})`,
     ...(unpaid(it) ? [`⏳ 현장결제 ${won(unpaid(it))} 남음 (예약자 ${it.booker || '-'})`] : []),
   ];
 }
@@ -274,6 +276,7 @@ function toTime(v) {
   return m[1].padStart(2, '0') + ':' + (m[2] || '00');
 }
 const byTime = (a, b) => (a.start || '99').localeCompare(b.start || '99');  // 시간 없는 건 뒤로
+const treatText = it => `🎁 ${[...new Set(it.pays.map(p => p.who))].join(', ')}님이 쐈어요`;
 const byDate = () => shown().sort((a, b) => a.date.localeCompare(b.date) || byTime(a, b));
 let place = null;  // 입력 중인 장소
 const placeName = it => it.place ? it.place.name : '';
@@ -300,6 +303,7 @@ function renderForm() {
   $('placeBox').hidden = !hasPlace(type);
   $('timeRow').hidden = !hasPlace(type);
   $('bookBox').hidden = type !== '방탈출';
+  $('treatBox').hidden = type === '방탈출';
   const booker = $('booker').value;
   $('booker').replaceChildren(new Option('누가 예약했나요?', ''), ...data.members.map(m => new Option(m, m)));
   $('booker').value = booker;
@@ -404,7 +408,7 @@ function render() {
     const d = el('details', undefined, 'item'), sum = el('summary'), short = el('div', undefined, 'short');
     // 이 결제 한 건만 따졌을 때 누가 누구에게 줘야 하는지
     const gives = settle([it], data.items).map(x => `${x.from} → ${x.to} ${won(x.amount)} 줘야함`);
-    if (!gives.length) gives.push(unpaid(it) ? `⏳ 현장결제 ${won(unpaid(it))} 남음` : '주고받을 돈 없음');
+    if (!gives.length) gives.push(unpaid(it) ? `⏳ 현장결제 ${won(unpaid(it))} 남음` : it.treat ? treatText(it) : '주고받을 돈 없음');
     // 결제 한 건만 미리 정산한 기록은 covers에 그 결제 id가 들어감
     const rows = settle([it], data.items).map(x => {
       const paid = doneOn(it.date).find(v => v.covers.includes(it.id) && v.from === x.from && v.to === x.to);
@@ -452,7 +456,7 @@ function render() {
       editing = it.id;
       for (const k of ['date', 'type', 'title']) $(k).value = it[k];
       $('start').value = it.start || ''; $('end').value = it.end || '';
-      $('price').value = it.price || '';
+      $('price').value = it.price || ''; $('treat').checked = !!it.treat;
       clearPlace();
       if (it.place) choose(it.place);
       $('team').value = it.team || '1팀';
@@ -516,6 +520,7 @@ function clearForm() {
   editing = null; picked = new Set(); pays = [{who: '', amount: ''}];
   ['title', 'each', 'start', 'end', 'price', 'booker'].forEach(k => $(k).value = '');
   clearPlace();
+  $('treat').checked = false;
   $('team').value = '1팀';
   $('error').textContent = ''; $('formTitle').textContent = '일정 추가';
 }
@@ -566,7 +571,7 @@ $('save').onclick = async () => {
   else if (paid > total) msg = `결제 합계 ${won(paid)}가 총 금액 ${won(total)}보다 커요.`;
   else if (!isAdmin && !(editing !== null && $('booker').value === me) && !people.includes(me) && !list.some(p => p.who === me)) msg = '내가 함께했거나 결제한 내역만 올릴 수 있어요.';
   if (msg) return $('error').textContent = msg;
-  const item = {date: $('date').value, start: hasPlace(type) ? toTime($('start').value) : '', end: hasPlace(type) ? toTime($('end').value) : '', type, title, total, discount, people, pays: list,
+  const item = {date: $('date').value, start: hasPlace(type) ? toTime($('start').value) : '', end: hasPlace(type) ? toTime($('end').value) : '', type, title, total, discount, people, pays: list, treat: type !== '방탈출' && $('treat').checked,
     price: price || '', booker: type === '방탈출' ? $('booker').value : ''};
   // 검색해서 고른 뒤 이름을 바꾸면 좌표는 버림
   if (hasPlace(type)) item.place = place && place.name === name ? place : {name};
