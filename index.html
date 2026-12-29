@@ -81,8 +81,8 @@ details.item>div{margin:4px 0}
     <select id="type" aria-label="종류"><option>방탈출</option><option>식당</option><option>카페</option><option>기타</option></select>
   </div>
   <div id="timeRow">
-    <label>이용 시간</label>
-    <div class="row" style="align-items:center"><input id="start" type="time" aria-label="시작 시간"><span>~</span><input id="end" type="time" aria-label="끝나는 시간"></div>
+    <label>이용 시간 (24시간, 예: 1410 → 14:10)</label>
+    <div class="row" style="align-items:center"><input id="start" type="text" inputmode="numeric" maxlength="5" placeholder="14:10" aria-label="시작 시간 (24시간)"><span>~</span><input id="end" type="text" inputmode="numeric" maxlength="5" placeholder="15:20" aria-label="끝나는 시간 (24시간)"></div>
   </div>
   <div id="placeBox">
     <label id="placeLabel"></label>
@@ -253,6 +253,12 @@ const shownDone = () => doneOn(view);
 const remainingOn = date => settle(data.items.filter(it => it.date === date), data.items, doneOn(date));
 const remaining = () => remainingOn(view);
 const timeText = it => it.start || it.end ? `${it.start || ''}~${it.end || ''}` : '';
+// '1410', '14:10', '9' → '14:10', '14:10', '09:00'. 잘못된 값은 null
+function toTime(v) {
+  const m = v.trim().match(/^(\d{1,2})(?::?(\d{2}))?$/);
+  if (!m || Number(m[1]) > 23 || Number(m[2] || 0) > 59) return v.trim() ? null : '';
+  return m[1].padStart(2, '0') + ':' + (m[2] || '00');
+}
 const byTime = (a, b) => (a.start || '99').localeCompare(b.start || '99');  // 시간 없는 건 뒤로
 const byDate = () => shown().sort((a, b) => a.date.localeCompare(b.date) || byTime(a, b));
 let place = null;  // 입력 중인 장소
@@ -481,6 +487,7 @@ $('addGuest').onclick = async () => {
   }
 };
 $('guestName').onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) $('addGuest').click(); };
+['start', 'end'].forEach(k => $(k).onchange = () => { const t = toTime($(k).value); if (t !== null) $(k).value = t; });
 $('addPay').onclick = () => { pays.push({who: '', amount: ''}); render(); };
 $('fill').onclick = () => {
   const each = Number($('each').value);
@@ -503,10 +510,11 @@ $('save').onclick = async () => {
   else if (!$('date').value) msg = '날짜를 골라주세요.';
   else if (!people.length) msg = '함께한 사람을 골라주세요.';
   else if (list.some(p => !p.who || !Number.isInteger(p.amount) || p.amount < 0 || (p.amount === 0 && p.kind !== '예약금'))) msg = '결제자와 금액을 모두 입력해 주세요.';
+  else if (hasPlace(type) && [$('start'), $('end')].some(x => toTime(x.value) === null)) msg = '시간은 24시간으로 적어주세요. 예: 14:10';
   else if (!list.length || !total) msg = '결제자와 금액을 입력해 주세요.';
   else if (!isAdmin && !people.includes(me) && !list.some(p => p.who === me)) msg = '내가 함께했거나 결제한 내역만 올릴 수 있어요.';
   if (msg) return $('error').textContent = msg;
-  const item = {date: $('date').value, start: hasPlace(type) ? $('start').value : '', end: hasPlace(type) ? $('end').value : '', type, title, total, discount, people, pays: list};
+  const item = {date: $('date').value, start: hasPlace(type) ? toTime($('start').value) : '', end: hasPlace(type) ? toTime($('end').value) : '', type, title, total, discount, people, pays: list};
   // 검색해서 고른 뒤 이름을 바꾸면 좌표는 버림
   if (hasPlace(type)) item.place = place && place.name === name ? place : {name};
   item.team = type === '방탈출' ? $('team').value : '';
