@@ -93,6 +93,12 @@ details.item>div{margin:4px 0}
   </div>
   <div class="row" id="titleRow"><input id="title"></div>
   <div class="row" id="teamRow"><select id="team" aria-label="팀"><option>1팀</option><option>2팀</option><option>3팀</option><option>4팀</option></select></div>
+  <div id="bookBox">
+    <label>예약자</label>
+    <div class="row"><select id="booker" aria-label="예약자"></select></div>
+    <label>총 결제해야 할 금액 (현장결제 전이면 꼭 적어주세요)</label>
+    <div class="row"><input id="price" type="number" inputmode="numeric" min="0" placeholder="예: 100000"></div>
+  </div>
   <label>함께한 사람 (똑같이 나눠요. 팀을 나눴다면 이 팀만)</label>
   <div class="chips" id="people"></div>
   <div id="guestBox" hidden>
@@ -166,7 +172,7 @@ function settle(items, all = items, done = []) {
     const key = JSON.stringify([a, b]);
     debt[key] = (debt[key] || 0) + (from === a ? v : -v);  // 양수면 a가 b에게
   };
-  items.forEach(it => settleOne(it, all).forEach(x => add(x.from, x.to, x.amount)));
+  items.filter(it => !unpaid(it)).forEach(it => settleOne(it, all).forEach(x => add(x.from, x.to, x.amount)));
   done.forEach(x => add(x.from, x.to, -x.amount));
   return Object.entries(debt).filter(([, v]) => v).map(([key, v]) => {
     const [a, b] = JSON.parse(key);
@@ -215,7 +221,7 @@ function renderCalendar(dates) {
   for (let day = 1; day <= new Date(y, m, 0).getDate(); day++) {
     const key = `${month}-${String(day).padStart(2, '0')}`;
     if (!dates.includes(key)) { cells.push(el('span', String(day))); continue; }
-    const b = el('button', String(day), (remainingOn(key).length ? 'no' : 'ok') + (key === view ? ' on' : ''));
+    const b = el('button', String(day), (remainingOn(key).length || pendingOn(key) ? 'no' : 'ok') + (key === view ? ' on' : ''));
     b.onclick = () => { view = key; if (editing === null) $('date').value = key; render(); };
     cells.push(b);
   }
@@ -245,6 +251,7 @@ function detailLines(it) {
     `${view ? '' : it.date + ' '}${timeText(it) ? timeText(it) + ' ' : ''}[${it.type}] ${label(it)}`,
     ...it.pays.map(p => `${p.who} ${won(p.amount)} 냄${kindTag(it, p)}`),
     `1인당 ${each} (${it.people.join(', ')})`,
+    ...(unpaid(it) ? [`⏳ 현장결제 ${won(unpaid(it))} 남음 (예약자 ${it.booker || '-'})`] : []),
   ];
 }
 // 정산은 날짜별로 따로 계산
@@ -285,6 +292,10 @@ function renderForm() {
   const type = $('type').value;
   $('placeBox').hidden = !hasPlace(type);
   $('timeRow').hidden = !hasPlace(type);
+  $('bookBox').hidden = type !== '방탈출';
+  const booker = $('booker').value;
+  $('booker').replaceChildren(new Option('누가 예약했나요?', ''), ...data.members.map(m => new Option(m, m)));
+  $('booker').value = booker;
   $('titleRow').hidden = type === '식당' || type === '카페';
   $('teamRow').hidden = type !== '방탈출';
   $('title').placeholder = type === '방탈출' ? '테마명' : '내용 (예: 택시비)';
@@ -331,7 +342,15 @@ async function searchPlace() {
   }
 }
 
-const updateSum = () => $('sum').textContent = '전체 금액 (자동 합계): ' + won(pays.reduce((s, p) => s + (Number(p.amount) || 0), 0));
+const priceValue = () => $('type').value === '방탈출' ? Number($('price').value) || 0 : 0;
+function updateSum() {
+  const paid = pays.reduce((s, p) => s + (Number(p.amount) || 0), 0), price = priceValue();
+  $('sum').textContent = !price ? '전체 금액 (자동 합계): ' + won(paid)
+    : `총 ${won(price)} 중 ${won(paid)} 결제` + (price > paid ? ` · 남은 금액 ${won(price - paid)}` : '');
+}
+// 총액보다 덜 결제된 일정은 현장결제 대기
+const unpaid = it => Math.max(0, it.total - (it.discount || 0) - it.pays.reduce((s, p) => s + p.amount, 0));
+const pendingOn = date => data.items.some(it => it.date === date && unpaid(it) > 0);
 function render() {
   updateSum();
   renderForm();
@@ -378,7 +397,7 @@ function render() {
     const d = el('details', undefined, 'item'), sum = el('summary'), short = el('div', undefined, 'short');
     // 이 결제 한 건만 따졌을 때 누가 누구에게 줘야 하는지
     const gives = settle([it], data.items).map(x => `${x.from} → ${x.to} ${won(x.amount)} 줘야함`);
-    if (!gives.length) gives.push('주고받을 돈 없음');
+    if (!gives.length) gives.push(unpaid(it) ? `⏳ 현장결제 ${won(unpaid(it))} 남음` : '주고받을 돈 없음');
     // 결제 한 건만 미리 정산한 기록은 covers에 그 결제 id가 들어감
     const rows = settle([it], data.items).map(x => {
       const paid = doneOn(it.date).find(v => v.covers.includes(it.id) && v.from === x.from && v.to === x.to);
@@ -414,6 +433,8 @@ function render() {
     });
     sum.append(el('b', label(it)), ...(timeText(it) ? [el('div', `🕒 ${timeText(it)}`, 'sub')] : []), short);
     d.append(sum,
+      ...(it.booker ? [el('div', `예약자: ${it.booker}`, 'sub')] : []),
+      ...(it.price ? [el('div', `총 금액 ${won(it.total)}`, 'sub')] : []),
       ...it.pays.map(p => el('div', `${p.who} ${won(p.amount)} 냄${kindTag(it, p)}`, 'sub')),
       el('hr'),
       ...(checks.length ? checks : gives.map(x => el('div', x))));
@@ -422,11 +443,13 @@ function render() {
       editing = it.id;
       for (const k of ['date', 'type', 'title']) $(k).value = it[k];
       $('start').value = it.start || ''; $('end').value = it.end || '';
+      $('price').value = it.price || '';
       clearPlace();
       if (it.place) choose(it.place);
       $('team').value = it.team || '1팀';
       picked = new Set(it.people);
-      pays = it.pays.map(p => ({...p}));
+      $('type').value = it.type; renderForm(); $('booker').value = it.booker || '';
+      pays = it.pays.length ? it.pays.map(p => ({...p})) : [{who: '', amount: ''}];
       $('formTitle').textContent = '일정 수정';
       render(); $('formTitle').scrollIntoView();
     };
@@ -460,7 +483,8 @@ function render() {
     row.append(who, el('span', won(x.amount), 'amt'));
     return row;
   }));
-  if (!t.length) $('result').append(el('div', shownDone().length ? '🎉 정산 완료!' : '보낼 돈이 없어요', 'sub'));
+  if (pendingOn(view)) $('result').append(el('div', '⏳ 현장결제가 남은 일정은 결제를 입력하면 정산에 들어가요.', 'sub'));
+  else if (!t.length) $('result').append(el('div', shownDone().length ? '🎉 정산 완료!' : '보낼 돈이 없어요', 'sub'));
   $('done').replaceChildren(...shownDone().map(x => {
     const row = el('div', `✅ ${x.from} → ${x.to}  ${won(x.amount)} `, 'sub'), undo = el('button', '취소');
     undo.onclick = () => change(db.from('done').delete().eq('id', x.id));
@@ -470,7 +494,7 @@ function render() {
 }
 function clearForm() {
   editing = null; picked = new Set(); pays = [{who: '', amount: ''}];
-  ['title', 'each', 'start', 'end'].forEach(k => $(k).value = '');
+  ['title', 'each', 'start', 'end', 'price', 'booker'].forEach(k => $(k).value = '');
   clearPlace();
   $('team').value = '1팀';
   $('error').textContent = ''; $('formTitle').textContent = '일정 추가';
@@ -490,17 +514,21 @@ $('guestName').onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) $('ad
 ['start', 'end'].forEach(k => $(k).onchange = () => { const t = toTime($(k).value); if (t !== null) $(k).value = t; });
 $('addPay').onclick = () => { pays.push({who: '', amount: ''}); render(); };
 $('fill').onclick = () => {
-  const each = Number($('each').value);
+  const each = Number($('each').value), price = priceValue();
   const done = pays.filter(p => p.who || p.amount);
   const others = data.members.filter(m => picked.has(m) && !done.some(p => p.who === m && (Number(p.amount) > 0 || p.kind !== '예약금')));
-  if (!Number.isInteger(each) || each <= 0 || !others.length) return $('error').textContent = '함께한 사람과 1인당 금액을 확인해 주세요.';
-  pays = done.concat(others.map(who => ({who, amount: each, kind: '현장결제'})));
+  const rest = price - done.reduce((s, p) => s + (Number(p.amount) || 0), 0);
+  if (!others.length || !Number.isInteger(each) || each < 0 || (!each && rest <= 0)) return $('error').textContent = '함께한 사람과 1인당 금액(또는 총 금액)을 확인해 주세요.';
+  const split = each ? null : shares(rest, others, 0);
+  pays = done.concat(others.map(who => ({who, amount: each || split[who], kind: '현장결제'})));
   $('error').textContent = ''; render();
 };
+$('price').oninput = updateSum;
 $('save').onclick = async () => {
   const people = data.members.filter(m => picked.has(m));
   const list = pays.filter(p => p.who || p.amount).map(p => ({who: p.who, amount: Number(p.amount), kind: $('type').value === '방탈출' ? p.kind || '현장결제' : '현장결제'}));
-  const total = list.reduce((s, p) => s + p.amount, 0), discount = 0;
+  const paid = list.reduce((s, p) => s + p.amount, 0), price = priceValue();
+  const total = price || paid, discount = 0;
   let msg = '';
   const type = $('type').value, name = $('placeName').value.trim();
   const title = type === '식당' || type === '카페' ? '' : $('title').value.trim();
@@ -511,10 +539,13 @@ $('save').onclick = async () => {
   else if (!people.length) msg = '함께한 사람을 골라주세요.';
   else if (list.some(p => !p.who || !Number.isInteger(p.amount) || p.amount < 0 || (p.amount === 0 && p.kind !== '예약금'))) msg = '결제자와 금액을 모두 입력해 주세요.';
   else if (hasPlace(type) && [$('start'), $('end')].some(x => toTime(x.value) === null)) msg = '시간은 24시간으로 적어주세요. 예: 14:10';
-  else if (!list.length || !total) msg = '결제자와 금액을 입력해 주세요.';
+  else if (!Number.isInteger(price) || price < 0) msg = '총 금액을 확인해 주세요.';
+  else if (!total) msg = '총 금액이나 결제 금액을 적어주세요.';
+  else if (paid > total) msg = `결제 합계 ${won(paid)}가 총 금액 ${won(total)}보다 커요.`;
   else if (!isAdmin && !people.includes(me) && !list.some(p => p.who === me)) msg = '내가 함께했거나 결제한 내역만 올릴 수 있어요.';
   if (msg) return $('error').textContent = msg;
-  const item = {date: $('date').value, start: hasPlace(type) ? toTime($('start').value) : '', end: hasPlace(type) ? toTime($('end').value) : '', type, title, total, discount, people, pays: list};
+  const item = {date: $('date').value, start: hasPlace(type) ? toTime($('start').value) : '', end: hasPlace(type) ? toTime($('end').value) : '', type, title, total, discount, people, pays: list,
+    price: price || '', booker: type === '방탈출' ? $('booker').value : ''};
   // 검색해서 고른 뒤 이름을 바꾸면 좌표는 버림
   if (hasPlace(type)) item.place = place && place.name === name ? place : {name};
   item.team = type === '방탈출' ? $('team').value : '';
