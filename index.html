@@ -49,6 +49,13 @@ details[open].item summary::after{content:'▴'}
 details[open] .short{display:none}
 hr{border:0;border-top:1px solid var(--line);margin:8px 0}
 details.item>div{margin:4px 0}
+details.card{background:var(--card);border-radius:14px;padding:16px;margin-bottom:12px}
+details.card>summary{cursor:pointer;list-style:none;display:flex;justify-content:space-between;align-items:center;gap:8px}
+details.card>summary::-webkit-details-marker{display:none}
+details.card>summary::after{content:'▾';color:var(--sub)}
+details.card[open]>summary::after{content:'▴'}
+details.card>summary h2{margin:0}
+details.card[open]>summary{margin-bottom:10px}
 .sub{color:var(--sub);font-size:13px}.err{color:var(--err);font-size:13px;margin:6px 0}
 </style>
 </head>
@@ -72,7 +79,7 @@ details.item>div{margin:4px 0}
 <div id="app" hidden>
 <section>
   <h2 id="myTitle">내 지출</h2>
-  <div id="myTotal" style="font-size:26px;font-weight:800"></div>
+  <div style="display:flex;align-items:baseline;gap:12px"><span id="myTotal" style="font-size:26px;font-weight:800"></span><span id="myRooms" style="font-size:18px;font-weight:700"></span></div>
   <div class="sub" id="myDetail"></div>
 </section>
 
@@ -84,8 +91,8 @@ details.item>div{margin:4px 0}
   <div class="sub"><b class="ok">파란 날짜</b> 정산 끝 · <b class="no">빨간 날짜</b> 정산 남음. 날짜를 누르면 그날 일정을 보거나 추가할 수 있어요.</div>
 </section>
 
-<section>
-  <h2 id="formTitle">📅 일정 추가</h2>
+<details class="card" id="fold-form" open>
+  <summary><h2 id="formTitle">📅 일정 추가</h2></summary>
   <div class="row"><input id="date" type="date" aria-label="날짜"></div>
   <div class="row">
     <select id="type" aria-label="종류"><option>방탈출</option><option>식당</option><option>카페</option><option>기타</option></select>
@@ -124,23 +131,23 @@ details.item>div{margin:4px 0}
   <div id="sum" style="font-weight:700;margin:8px 0"></div>
   <div class="err" id="error"></div>
   <button class="pri" id="save">저장</button>
-</section>
+</details>
 
-<section><h2>일정</h2><div class="sub">시간 순서예요. 누르면 상세 내역이 보여요</div><div id="list"></div></section>
+<details class="card" id="fold-list" open><summary><h2>일정</h2></summary><div class="sub">시간 순서예요. 누르면 상세 내역이 보여요</div><div id="list"></div></details>
 
-<section>
-  <h2 id="resultTitle">정산 결과</h2>
+<details class="card" id="fold-result" open>
+  <summary><h2 id="resultTitle">정산 결과</h2></summary>
   <div class="sub">돈을 받은 사람이나 관리자가 체크해요</div>
   <div id="result"></div>
   <div id="done"></div>
   <button class="pri" id="copy">카톡에 붙여넣게 복사</button>
-</section>
+</details>
 
-<section>
-  <h2 id="spentTitle">💸 오늘의 지출 랭킹</h2>
+<details class="card" id="fold-spent" open>
+  <summary><h2 id="spentTitle">💸 오늘의 지출 랭킹</h2></summary>
   <div class="sub" id="spentTotal"></div>
   <div id="spent"></div>
-</section>
+</details>
 <div class="row" style="justify-content:space-between;align-items:center"><span class="sub" id="who"></span><button id="logout">로그아웃</button></div>
 </div>
 </main>
@@ -232,7 +239,7 @@ const dayLabel = d => new Date(d + 'T00:00').toLocaleDateString('ko-KR', {year: 
 $('date').value = today();
 month = today().slice(0, 7);
 
-const goForm = () => $('formTitle').scrollIntoView({behavior: 'smooth'});
+const goForm = () => { $('fold-form').open = true; $('formTitle').scrollIntoView({behavior: 'smooth'}); };
 function renderCalendar(dates) {
   const [y, m] = month.split('-').map(Number);
   $('month').textContent = `${y}년 ${m}월`;
@@ -442,6 +449,8 @@ function render() {
   mine.forEach(x => { if (x.v) byType[x.type] = (byType[x.type] || 0) + x.v; });
   $('myTitle').textContent = `💰 ${me}님의 ${Number(month.slice(5))}월 지출`;
   $('myTotal').textContent = won(mine.reduce((n, x) => n + x.v, 0));
+  const rooms = data.items.filter(it => it.date.startsWith(month) && it.type === '방탈출' && it.people.includes(me)).length;
+  $('myRooms').textContent = `🔒 ${rooms}방`;
   $('myDetail').textContent = Object.entries(byType).map(([k, v]) => `${k} ${won(v)}`).join(' · ') || '이번 달 지출이 없어요';
   const joined = [...new Set(shown().flatMap(it => it.people))];  // 탈퇴·삭제된 이름도 기록대로
   $('joined').textContent = !view ? '' : joined.length ? `${dayLabel(view)} 참여 ${joined.length}명: ${joined.join(', ')}` : `${dayLabel(view)} 일정이 없어요`;
@@ -510,7 +519,7 @@ function render() {
       $('type').value = it.type; renderForm(); $('booker').value = it.booker || '';
       pays = it.pays.length ? it.pays.map(p => ({...p})) : [{who: '', amount: ''}];
       $('formTitle').textContent = '📅 일정 수정';
-      render(); $('formTitle').scrollIntoView();
+      render(); goForm();
     };
     del.onclick = () => {
       if (!confirm('삭제할까요?')) return;
@@ -598,6 +607,12 @@ $('start').oninput = calcEnd;
 $('mins').oninput = calcEnd;
 $('end').oninput = () => { $('mins').value = ''; };  // 직접 고치면 직접 넣은 값 우선
 $('addHere').onclick = () => { if (view && editing === null) $('date').value = view; goForm(); };
+// 접은 칸은 다음에 열어도 접힌 채로 (이 기기에만 저장)
+['form', 'list', 'result', 'spent'].forEach(k => {
+  const box = $('fold-' + k);
+  try { if (localStorage.getItem('fold-' + k) === '1') box.open = false; } catch (e) {}
+  box.ontoggle = () => { try { localStorage.setItem('fold-' + k, box.open ? '0' : '1'); } catch (e) {} };
+});
 $('addPay').onclick = () => { pays.push({who: '', amount: ''}); render(); };
 $('fill').onclick = () => {
   const each = money($('each').value), price = priceValue();
