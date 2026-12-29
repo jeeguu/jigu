@@ -31,6 +31,8 @@ label{display:block;color:var(--sub);font-size:13px;margin:10px 0 4px}
 .cal button{font-weight:800;border-color:var(--line)}
 .ok{color:#1d6fe0}.no{color:#d92d20}
 .cal button.ok,.cal button.no{font-weight:800}
+.cal button.none{font-weight:300;color:var(--sub);border-color:transparent;background:none}
+.cal button.none.on{border-color:var(--pri)}
 .cal button.on{border:2px solid currentColor;background:var(--line)}
 .result{display:block;width:100%;text-align:left;margin-bottom:4px}
 a{color:var(--pri)}
@@ -78,19 +80,15 @@ details.item>div{margin:4px 0}
   <div class="calhead"><button id="prev" aria-label="이전 달">‹</button><h2 id="month"></h2><button id="next" aria-label="다음 달">›</button></div>
   <div class="cal" id="cal"></div>
   <div id="joined" style="font-weight:700;margin-bottom:6px"></div>
-  <div class="sub"><b class="ok">파란 날짜</b> 정산 끝 · <b class="no">빨간 날짜</b> 정산 남음. 누르면 그날 내역이 보여요.</div>
+  <button class="pri" id="addHere" style="margin-bottom:8px">+ 이 날 일정 추가</button>
+  <div class="sub"><b class="ok">파란 날짜</b> 정산 끝 · <b class="no">빨간 날짜</b> 정산 남음. 날짜를 누르면 그날 일정을 보거나 추가할 수 있어요.</div>
 </section>
 
 <section>
-  <h2 id="formTitle">일정 추가</h2>
+  <h2 id="formTitle">📅 일정 추가</h2>
   <div class="row"><input id="date" type="date" aria-label="날짜"></div>
   <div class="row">
     <select id="type" aria-label="종류"><option>방탈출</option><option>식당</option><option>카페</option><option>기타</option></select>
-  </div>
-  <div id="timeRow">
-    <label>이용 시간 (24시간, 예: 1410 → 14:10)</label>
-    <div class="row" style="align-items:center"><input id="start" type="text" inputmode="numeric" maxlength="5" placeholder="14:10" aria-label="시작 시간 (24시간)"><span>~</span><input id="end" type="text" inputmode="numeric" maxlength="5" placeholder="15:20" aria-label="끝나는 시간 (24시간)"></div>
-    <div class="row"><input id="mins" type="number" inputmode="numeric" min="1" placeholder="플레이타임 (분) - 넣으면 끝 시간 자동 계산"></div>
   </div>
   <div id="placeBox">
     <label id="placeLabel"></label>
@@ -99,8 +97,13 @@ details.item>div{margin:4px 0}
     <div id="found"></div>
     <div class="sub" id="picked"></div>
   </div>
+  <div id="timeRow">
+    <label>이용 시간 (24시간, 예: 1410 → 14:10)</label>
+    <div class="row" style="align-items:center"><input id="start" type="text" inputmode="numeric" maxlength="5" placeholder="14:10" aria-label="시작 시간 (24시간)"><span>~</span><input id="end" type="text" inputmode="numeric" maxlength="5" placeholder="15:20" aria-label="끝나는 시간 (24시간)"></div>
+    <div class="row"><input id="mins" type="number" inputmode="numeric" min="1" placeholder="플레이타임 (분) - 넣으면 끝 시간 자동 계산"></div>
+  </div>
   <div class="row" id="titleRow"><input id="title"></div>
-  <div class="row" id="teamRow"><select id="team" aria-label="팀"><option>1팀</option><option>2팀</option><option>3팀</option><option>4팀</option></select></div>
+  <div class="row" id="teamRow"><select id="team" aria-label="팀"><option value="">전체</option><option>1팀</option><option>2팀</option></select></div>
   <div id="bookBox">
     <label>예약자</label>
     <div class="row"><select id="booker" aria-label="예약자"></select></div>
@@ -229,6 +232,7 @@ const dayLabel = d => new Date(d + 'T00:00').toLocaleDateString('ko-KR', {year: 
 $('date').value = today();
 month = today().slice(0, 7);
 
+const goForm = () => $('formTitle').scrollIntoView({behavior: 'smooth'});
 function renderCalendar(dates) {
   const [y, m] = month.split('-').map(Number);
   $('month').textContent = `${y}년 ${m}월`;
@@ -236,9 +240,9 @@ function renderCalendar(dates) {
   for (let i = new Date(y, m - 1, 1).getDay(); i > 0; i--) cells.push(el('span', ''));
   for (let day = 1; day <= new Date(y, m, 0).getDate(); day++) {
     const key = `${month}-${String(day).padStart(2, '0')}`;
-    if (!dates.includes(key)) { cells.push(el('span', String(day))); continue; }
-    const b = el('button', String(day), (remainingOn(key).length || pendingOn(key) ? 'no' : 'ok') + (key === view ? ' on' : ''));
-    b.onclick = () => { view = key; if (editing === null) $('date').value = key; render(); };
+        const b = el('button', String(day), (!dates.includes(key) ? 'none' : remainingOn(key).length || pendingOn(key) ? 'no' : 'ok') + (key === view ? ' on' : ''));
+    b.onclick = () => { view = key; if (editing === null) $('date').value = key; render();
+      if (!dates.includes(key)) goForm(); /* 일정 없는 날은 바로 추가 화면으로 */ };
     cells.push(b);
   }
   $('cal').replaceChildren(...cells);
@@ -429,18 +433,18 @@ function render() {
     return row;
   }));
   const dates = [...new Set(data.items.map(it => it.date))].sort().reverse();
-  if (!dates.includes(view)) view = dates[0] || '';
+  if (!view) view = dates[0] || '';
   renderCalendar(dates);
   // 달력에 보이는 달 동안 '내' 몫만
   const mine = data.items.filter(it => it.date.startsWith(month))
     .map(it => ({type: it.type, v: (totals([it], data.items)[me] || {owed: 0}).owed}));
   const byType = {};
   mine.forEach(x => { if (x.v) byType[x.type] = (byType[x.type] || 0) + x.v; });
-  $('myTitle').textContent = `🔒 ${me}님의 ${Number(month.slice(5))}월 지출`;
+  $('myTitle').textContent = `💰 ${me}님의 ${Number(month.slice(5))}월 지출`;
   $('myTotal').textContent = won(mine.reduce((n, x) => n + x.v, 0));
   $('myDetail').textContent = Object.entries(byType).map(([k, v]) => `${k} ${won(v)}`).join(' · ') || '이번 달 지출이 없어요';
   const joined = [...new Set(shown().flatMap(it => it.people))];  // 탈퇴·삭제된 이름도 기록대로
-  $('joined').textContent = view ? `${dayLabel(view)} 참여 ${joined.length}명: ${joined.join(', ')}` : '';
+  $('joined').textContent = !view ? '' : joined.length ? `${dayLabel(view)} 참여 ${joined.length}명: ${joined.join(', ')}` : `${dayLabel(view)} 일정이 없어요`;
   const items = shown().sort(byTime);
   let lastDate = '';
   $('list').replaceChildren(...items.flatMap(it => {
@@ -499,11 +503,13 @@ function render() {
       $('price').value = commas(it.price || ''); $('treat').checked = !!it.treat;
       clearPlace();
       if (it.place) choose(it.place);
-      $('team').value = it.team || '1팀';
+      // 예전에 3·4팀으로 저장한 일정은 선택지를 잠깐 만들어 유지
+      if (it.team && ![...$('team').options].some(o => o.value === it.team)) $('team').append(new Option(it.team, it.team));
+      $('team').value = it.team || '';
       picked = new Set(it.people);
       $('type').value = it.type; renderForm(); $('booker').value = it.booker || '';
       pays = it.pays.length ? it.pays.map(p => ({...p})) : [{who: '', amount: ''}];
-      $('formTitle').textContent = '일정 수정';
+      $('formTitle').textContent = '📅 일정 수정';
       render(); $('formTitle').scrollIntoView();
     };
     del.onclick = () => {
@@ -563,8 +569,8 @@ function clearForm() {
   ['title', 'each', 'start', 'end', 'mins', 'price', 'booker'].forEach(k => $(k).value = '');
   clearPlace();
   $('treat').checked = false;
-  $('team').value = '1팀';
-  $('error').textContent = ''; $('formTitle').textContent = '일정 추가';
+  $('team').value = '';
+  $('error').textContent = ''; $('formTitle').textContent = '📅 일정 추가';
 }
 $('type').onchange = () => { clearPlace(); $('title').value = ''; render(); };
 $('search').onclick = searchPlace;
@@ -591,6 +597,7 @@ function calcEnd() {
 $('start').oninput = calcEnd;
 $('mins').oninput = calcEnd;
 $('end').oninput = () => { $('mins').value = ''; };  // 직접 고치면 직접 넣은 값 우선
+$('addHere').onclick = () => { if (view && editing === null) $('date').value = view; goForm(); };
 $('addPay').onclick = () => { pays.push({who: '', amount: ''}); render(); };
 $('fill').onclick = () => {
   const each = money($('each').value), price = priceValue();
@@ -629,7 +636,7 @@ $('save').onclick = async () => {
   // 검색해서 고른 뒤 이름을 바꾸면 좌표는 버림
   if (hasPlace(type)) item.place = place && place.name === name ? place : {name};
   item.team = type === '방탈출' ? $('team').value : '';
-  const next = editing === null && {'1팀': '2팀', '2팀': '3팀', '3팀': '4팀'}[item.team];
+  const next = editing === null && {'1팀': '2팀'}[item.team];
   $('save').disabled = true;
   const ok = await change(editing === null
     ? db.from('items').insert({data: item})
