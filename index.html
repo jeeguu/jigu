@@ -69,6 +69,12 @@ details.item>div{margin:4px 0}
 
 <div id="app" hidden>
 <section>
+  <h2 id="myTitle">내 지출</h2>
+  <div id="myTotal" style="font-size:26px;font-weight:800"></div>
+  <div class="sub" id="myDetail"></div>
+</section>
+
+<section>
   <div class="calhead"><button id="prev" aria-label="이전 달">‹</button><h2 id="month"></h2><button id="next" aria-label="다음 달">›</button></div>
   <div class="cal" id="cal"></div>
   <div id="joined" style="font-weight:700;margin-bottom:6px"></div>
@@ -399,6 +405,14 @@ function render() {
   const dates = [...new Set(data.items.map(it => it.date))].sort().reverse();
   if (!dates.includes(view)) view = dates[0] || '';
   renderCalendar(dates);
+  // 달력에 보이는 달 동안 '내' 몫만
+  const mine = data.items.filter(it => it.date.startsWith(month))
+    .map(it => ({type: it.type, v: (totals([it], data.items)[me] || {owed: 0}).owed}));
+  const byType = {};
+  mine.forEach(x => { if (x.v) byType[x.type] = (byType[x.type] || 0) + x.v; });
+  $('myTitle').textContent = `🔒 ${me}님의 ${Number(month.slice(5))}월 지출`;
+  $('myTotal').textContent = won(mine.reduce((n, x) => n + x.v, 0));
+  $('myDetail').textContent = Object.entries(byType).map(([k, v]) => `${k} ${won(v)}`).join(' · ') || '이번 달 지출이 없어요';
   const joined = [...new Set(shown().flatMap(it => it.people))];  // 탈퇴·삭제된 이름도 기록대로
   $('joined').textContent = view ? `${dayLabel(view)} 참여 ${joined.length}명: ${joined.join(', ')}` : '';
   const items = shown().sort(byTime);
