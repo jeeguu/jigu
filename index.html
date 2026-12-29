@@ -457,7 +457,9 @@ function render() {
       if (!confirm('삭제할까요?')) return;
       change(db.from('items').delete().eq('id', it.id)).then(ok => { if (ok && editing === it.id) { clearForm(); render(); } });
     };
-    if (it.owner === userId) d.append(edit, ' ', del);  // 올린 사람만
+    // 수정은 올린 사람과 예약자, 삭제는 올린 사람만
+    if (it.owner === userId || it.booker === me) d.append(edit, ' ');
+    if (it.owner === userId) d.append(del);
     return [...head, d];
   }));
   if (!items.length) $('list').append(el('div', '아직 없어요', 'sub'));
@@ -542,7 +544,7 @@ $('save').onclick = async () => {
   else if (!Number.isInteger(price) || price < 0) msg = '총 금액을 확인해 주세요.';
   else if (!total) msg = '총 금액이나 결제 금액을 적어주세요.';
   else if (paid > total) msg = `결제 합계 ${won(paid)}가 총 금액 ${won(total)}보다 커요.`;
-  else if (!isAdmin && !people.includes(me) && !list.some(p => p.who === me)) msg = '내가 함께했거나 결제한 내역만 올릴 수 있어요.';
+  else if (!isAdmin && !(editing !== null && $('booker').value === me) && !people.includes(me) && !list.some(p => p.who === me)) msg = '내가 함께했거나 결제한 내역만 올릴 수 있어요.';
   if (msg) return $('error').textContent = msg;
   const item = {date: $('date').value, start: hasPlace(type) ? toTime($('start').value) : '', end: hasPlace(type) ? toTime($('end').value) : '', type, title, total, discount, people, pays: list,
     price: price || '', booker: type === '방탈출' ? $('booker').value : ''};
