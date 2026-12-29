@@ -127,7 +127,7 @@ details.item>div{margin:4px 0}
 </section>
 
 <section>
-  <h2>💸 오늘의 지출 랭킹</h2>
+  <h2 id="spentTitle">💸 오늘의 지출 랭킹</h2>
   <div class="sub" id="spentTotal"></div>
   <div id="spent"></div>
 </section>
@@ -479,6 +479,8 @@ function render() {
   $('resultTitle').textContent = view ? `정산 결과 (${dayLabel(view)})` : '정산 결과';
   // 재미용: 그날 1인당 쓴 돈 (내 몫 기준, 낸 돈이 아님)
   const spent = Object.entries(totals(shown(), data.items)).filter(([, v]) => v.owed).sort((a, b) => b[1].owed - a[1].owed);
+  const short = view && new Date(view + 'T00:00').toLocaleDateString('ko-KR', {month: 'long', day: 'numeric', weekday: 'short'});
+  $('spentTitle').textContent = `💸 ${short ? short + ' ' : ''}오늘의 지출 랭킹`;
   $('spentTotal').textContent = spent.length ? `다 같이 ${won(spent.reduce((n, [, v]) => n + v.owed, 0))} 썼어요` : '아직 없어요';
   $('spent').replaceChildren(...spent.map(([who, v]) => {
     const row = el('div', undefined, 'item');
