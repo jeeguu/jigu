@@ -90,6 +90,7 @@ details.item>div{margin:4px 0}
   <div id="timeRow">
     <label>이용 시간 (24시간, 예: 1410 → 14:10)</label>
     <div class="row" style="align-items:center"><input id="start" type="text" inputmode="numeric" maxlength="5" placeholder="14:10" aria-label="시작 시간 (24시간)"><span>~</span><input id="end" type="text" inputmode="numeric" maxlength="5" placeholder="15:20" aria-label="끝나는 시간 (24시간)"></div>
+    <div class="row"><input id="mins" type="number" inputmode="numeric" min="1" placeholder="플레이타임 (분) - 넣으면 끝 시간 자동 계산"></div>
   </div>
   <div id="placeBox">
     <label id="placeLabel"></label>
@@ -534,7 +535,7 @@ function render() {
 }
 function clearForm() {
   editing = null; picked = new Set(); pays = [{who: '', amount: ''}];
-  ['title', 'each', 'start', 'end', 'price', 'booker'].forEach(k => $(k).value = '');
+  ['title', 'each', 'start', 'end', 'mins', 'price', 'booker'].forEach(k => $(k).value = '');
   clearPlace();
   $('treat').checked = false;
   $('team').value = '1팀';
@@ -555,6 +556,16 @@ $('guestName').onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) $('ad
 ['start', 'end'].forEach(k => $(k).onchange = () => { const t = toTime($(k).value); if (t !== null) $(k).value = t; });
 // 날짜 칸 어디를 눌러도 달력이 열림
 $('date').onclick = () => { try { $('date').showPicker(); } catch (e) {} };
+// 시작 시간 + 플레이타임 = 끝 시간 (자정을 넘으면 00시부터)
+function calcEnd() {
+  const start = toTime($('start').value), mins = Number($('mins').value);
+  if (!start || !Number.isInteger(mins) || mins <= 0) return;
+  const [h, m] = start.split(':').map(Number), t = (h * 60 + m + mins) % 1440;
+  $('end').value = [Math.floor(t / 60), t % 60].map(n => String(n).padStart(2, '0')).join(':');
+}
+$('start').oninput = calcEnd;
+$('mins').oninput = calcEnd;
+$('end').oninput = () => { $('mins').value = ''; };  // 직접 고치면 직접 넣은 값 우선
 $('addPay').onclick = () => { pays.push({who: '', amount: ''}); render(); };
 $('fill').onclick = () => {
   const each = Number($('each').value), price = priceValue();
