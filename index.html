@@ -95,6 +95,10 @@ details.item>div{margin:4px 0}
   <div class="row" id="teamRow"><select id="team" aria-label="팀"><option>1팀</option><option>2팀</option><option>3팀</option><option>4팀</option></select></div>
   <label>함께한 사람 (똑같이 나눠요. 팀을 나눴다면 이 팀만)</label>
   <div class="chips" id="people"></div>
+  <div id="guestBox" hidden>
+    <div class="row" style="margin-top:8px"><input id="guestName" maxlength="10" placeholder="로그인 안 한 사람 이름"><button id="addGuest">추가</button></div>
+    <div class="chips" id="guests"></div>
+  </div>
   <label>실제로 결제한 사람과 금액 (예약금도 여기에)</label>
   <div id="pays"></div>
   <button id="addPay">+ 결제자</button>
@@ -325,6 +329,17 @@ const updateSum = () => $('sum').textContent = '전체 금액 (자동 합계): '
 function render() {
   updateSum();
   renderForm();
+  $('guestBox').hidden = !isAdmin;
+  $('guests').replaceChildren(...(data.guests || []).map(name => {
+    const b = el('button', `${name} ✕`, 'chip');
+    b.onclick = () => {
+      if (!confirm(`${name}님을 목록에서 뺄까요? 저장된 일정은 그대로예요.`)) return;
+      picked.delete(name);
+      pays.forEach(p => { if (p.who === name) p.who = ''; });
+      change(db.from('guests').delete().eq('name', name));
+    };
+    return b;
+  }));
   $('who').textContent = `${me}님으로 들어왔어요`;
   $('people').replaceChildren(...data.members.map(m => {
     const b = el('button', m, 'chip' + (picked.has(m) ? ' on' : ''));
@@ -457,6 +472,15 @@ function clearForm() {
 $('type').onchange = () => { clearPlace(); $('title').value = ''; render(); };
 $('search').onclick = searchPlace;
 $('placeName').onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) searchPlace(); };
+$('addGuest').onclick = async () => {
+  const name = $('guestName').value.trim();
+  if (!name) return;
+  if (data.members.includes(name)) return $('error').textContent = '이미 있는 이름이에요.';
+  if (await change(db.from('guests').insert({name}))) {
+    $('guestName').value = ''; picked.add(name); render();
+  }
+};
+$('guestName').onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) $('addGuest').click(); };
 $('addPay').onclick = () => { pays.push({who: '', amount: ''}); render(); };
 $('fill').onclick = () => {
   const each = Number($('each').value);
@@ -525,15 +549,18 @@ async function load() {
     db.from('profiles').select('id,nickname,is_admin').order('nickname'),
     db.from('items').select('id,data,created_by').order('created_at').order('id'),
     db.from('done').select('*').order('created_at'),
+    db.from('guests').select('name').order('name'),
   ]);
-  const error = res.find(r => r.error);
+  const error = res.slice(0, 3).find(r => r.error);  // guests 표가 아직 없어도 동작
   if (error) { fail('불러오기 실패: ' + error.error.message); return false; }
-  const [profiles, items, done] = res.map(r => r.data);
+  const [profiles, items, done, guests] = res.map(r => r.data || []);
   const names = Object.fromEntries(profiles.map(p => [p.id, p.nickname]));
   me = names[userId] || '';
   isAdmin = profiles.some(p => p.id === userId && p.is_admin);
   data = {
-    members: profiles.map(p => p.nickname),
+    members: [...new Set([...profiles.map(p => p.nickname), ...guests.map(g => g.name)])],
+    // 가입한 사람과 같은 이름은 임의 추가 목록에서 숨김
+    guests: guests.map(g => g.name).filter(n => !profiles.some(p => p.nickname === n)),
     items: items.map(r => ({...r.data, id: r.id, owner: r.created_by})),
     done: done.map(r => ({id: r.id, date: r.date, from: r.from_name, to: r.to_name, amount: r.amount, covers: r.covers})),
   };
