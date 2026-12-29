@@ -104,7 +104,7 @@ details.item>div{margin:4px 0}
 
 <section>
   <h2 id="resultTitle">정산 결과</h2>
-  <div class="sub">돈을 받은 사람이 확인해서 체크해요</div>
+  <div class="sub">돈을 받은 사람이나 관리자가 체크해요</div>
   <div id="result"></div>
   <div id="done"></div>
   <button class="pri" id="copy">카톡에 붙여넣게 복사</button>
@@ -367,7 +367,7 @@ function render() {
       } else text.append(el('div', `${who} ${won(x.amount)}`));
       if (!x.paid && (x.merged || !remainingOn(it.date).some(r => r.from === x.from && r.to === x.to))) {
         text.append(el('div', '아래 정산 결과에 남은 돈이 없어요', 'sub'));
-      } else if (x.to !== me) {
+      } else if (x.to !== me && !isAdmin) {
         if (!x.paid) text.append(el('div', `${x.to}님이 받으면 체크해요`, 'sub'));
       } else {
         const box = el('input');
@@ -378,7 +378,7 @@ function render() {
             ? db.from('done').insert({date: it.date, from_name: x.from, to_name: x.to, amount: x.amount, covers: [it.date, it.id]})
             : db.from('done').delete().eq('id', x.paid.id));
         };
-        if (!x.paid) text.append(el('div', '먼저 받았으면 체크하세요', 'sub'));
+        if (!x.paid) text.append(el('div', x.to === me ? '먼저 받았으면 체크하세요' : `관리자 확인 (${x.to}님이 받는 돈)`, 'sub'));
         row.append(box);
       }
       row.append(text);
@@ -418,8 +418,8 @@ function render() {
     const row = el('label', undefined, 'tx' + (mine ? ' mine' : ''));
     const who = el('div');
     who.append(el('div', `${x.from} → ${x.to}`), el('div',
-      x.to === me ? '받았으면 체크하세요' : x.from === me ? `내가 ${x.to}님에게 보낼 돈` : `${x.to}님이 확인해요`, 'sub'));
-    if (x.to === me) {
+      x.to === me ? '받았으면 체크하세요' : isAdmin ? `관리자 확인 (${x.to}님이 받는 돈)` : x.from === me ? `내가 ${x.to}님에게 보낼 돈` : `${x.to}님이 확인해요`, 'sub'));
+    if (x.to === me || isAdmin) {
       const box = el('input');
       box.type = 'checkbox';
       box.onchange = () => {
@@ -435,7 +435,7 @@ function render() {
   $('done').replaceChildren(...shownDone().map(x => {
     const row = el('div', `✅ ${x.from} → ${x.to}  ${won(x.amount)} `, 'sub'), undo = el('button', '취소');
     undo.onclick = () => change(db.from('done').delete().eq('id', x.id));
-    if (x.to === me) row.append(undo);
+    if (x.to === me || isAdmin) row.append(undo);
     return row;
   }));
 }
