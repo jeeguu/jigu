@@ -105,7 +105,7 @@ details.item>div{margin:4px 0}
     <label>예약자</label>
     <div class="row"><select id="booker" aria-label="예약자"></select></div>
     <label>총 결제해야 할 금액 (현장결제 전이면 꼭 적어주세요)</label>
-    <div class="row"><input id="price" type="number" inputmode="numeric" min="0" placeholder="예: 100000"></div>
+    <div class="row"><input id="price" type="text" inputmode="tel" placeholder="예: 28000*3"></div>
   </div>
   <label id="treatBox" style="color:var(--fg);font-size:15px"><input type="checkbox" id="treat"> 🎁 정산 안 함 (한 명이 쏨)</label>
   <label>함께한 사람 (똑같이 나눠요. 팀을 나눴다면 이 팀만)</label>
@@ -117,7 +117,7 @@ details.item>div{margin:4px 0}
   <label>실제로 결제한 사람과 금액 (예약금도 여기에)</label>
   <div id="pays"></div>
   <button id="addPay">+ 결제자</button>
-  <div class="row" style="margin-top:6px"><input id="each" type="number" inputmode="numeric" min="0" placeholder="1인당 금액"><button id="fill">나머지 사람 각자 결제로 추가</button></div>
+  <div class="row" style="margin-top:6px"><input id="each" type="text" inputmode="tel" placeholder="1인당 금액"><button id="fill">나머지 사람 각자 결제로 추가</button></div>
   <div id="sum" style="font-weight:700;margin:8px 0"></div>
   <div class="err" id="error"></div>
   <button class="pri" id="save">저장</button>
@@ -360,9 +360,34 @@ async function searchPlace() {
   }
 }
 
-const priceValue = () => $('type').value === '방탈출' ? Number($('price').value) || 0 : 0;
+// '28,000*3' → 84000 (곱하기는 * x ×, 더하기는 +). 빈칸은 0, 잘못 쓰면 NaN
+function money(v) {
+  const t = String(v).replace(/[,\s원]/g, '');
+  if (!t) return 0;
+  if (!/^\d+([*xX×]\d+)*(\+\d+([*xX×]\d+)*)*$/.test(t)) return NaN;
+  return t.split('+').reduce((sum, term) => sum + term.split(/[*xX×]/).reduce((a, n) => a * Number(n), 1), 0);
+}
+const commas = v => String(v).replace(/,/g, '').replace(/\d+/g, d => Number(d).toLocaleString('ko-KR'));
+// 입력하는 동안 콤마, 칸을 벗어나거나 Enter를 누르면 계산
+function moneyInput(input, changed) {
+  input.oninput = () => {
+    const tail = input.value.slice(input.selectionStart).replace(/,/g, '').length;
+    input.value = commas(input.value);
+    let pos = input.value.length;
+    for (let left = tail; left > 0 && pos > 0; pos--) if (input.value[pos - 1] !== ',') left--;
+    input.setSelectionRange(pos, pos);
+    changed();
+  };
+  input.onchange = () => {
+    const n = money(input.value);
+    if (input.value.trim() && !Number.isNaN(n)) input.value = n.toLocaleString('ko-KR');
+    changed();
+  };
+  input.onkeydown = e => { if (e.key === 'Enter') input.onchange(); };
+}
+const priceValue = () => $('type').value === '방탈출' ? money($('price').value) || 0 : 0;
 function updateSum() {
-  const paid = pays.reduce((s, p) => s + (Number(p.amount) || 0), 0), price = priceValue();
+  const paid = pays.reduce((s, p) => s + (money(p.amount) || 0), 0), price = priceValue();
   $('sum').textContent = !price ? '전체 금액 (자동 합계): ' + won(paid)
     : `총 ${won(price)} 중 ${won(paid)} 결제` + (price > paid ? ` · 남은 금액 ${won(price - paid)}` : '');
 }
@@ -393,8 +418,8 @@ function render() {
     const row = el('div', undefined, 'row'), sel = el('select'), inp = el('input'), del = el('button', '✕');
     sel.append(new Option('누가?', ''), ...data.members.map(m => new Option(m, m)));
     sel.value = p.who; sel.onchange = () => p.who = sel.value;
-    inp.type = 'number'; inp.inputMode = 'numeric'; inp.placeholder = '금액'; inp.value = p.amount;
-    inp.oninput = () => { p.amount = inp.value; updateSum(); };
+    inp.type = 'text'; inp.inputMode = 'tel'; inp.placeholder = '금액'; inp.value = commas(p.amount);
+    moneyInput(inp, () => { p.amount = inp.value; updateSum(); });
     del.onclick = () => { pays.splice(i, 1); render(); };
     const kind = el('select');
     kind.setAttribute('aria-label', '결제 방식');
@@ -471,7 +496,7 @@ function render() {
       editing = it.id;
       for (const k of ['date', 'type', 'title']) $(k).value = it[k];
       $('start').value = it.start || ''; $('end').value = it.end || '';
-      $('price').value = it.price || ''; $('treat').checked = !!it.treat;
+      $('price').value = commas(it.price || ''); $('treat').checked = !!it.treat;
       clearPlace();
       if (it.place) choose(it.place);
       $('team').value = it.team || '1팀';
@@ -568,19 +593,20 @@ $('mins').oninput = calcEnd;
 $('end').oninput = () => { $('mins').value = ''; };  // 직접 고치면 직접 넣은 값 우선
 $('addPay').onclick = () => { pays.push({who: '', amount: ''}); render(); };
 $('fill').onclick = () => {
-  const each = Number($('each').value), price = priceValue();
+  const each = money($('each').value), price = priceValue();
   const done = pays.filter(p => p.who || p.amount);
-  const others = data.members.filter(m => picked.has(m) && !done.some(p => p.who === m && (Number(p.amount) > 0 || p.kind !== '예약금')));
-  const rest = price - done.reduce((s, p) => s + (Number(p.amount) || 0), 0);
+  const others = data.members.filter(m => picked.has(m) && !done.some(p => p.who === m && (money(p.amount) > 0 || p.kind !== '예약금')));
+  const rest = price - done.reduce((s, p) => s + (money(p.amount) || 0), 0);
   if (!others.length || !Number.isInteger(each) || each < 0 || (!each && rest <= 0)) return $('error').textContent = '함께한 사람과 1인당 금액(또는 총 금액)을 확인해 주세요.';
   const split = each ? null : shares(rest, others, 0);
   pays = done.concat(others.map(who => ({who, amount: each || split[who], kind: '현장결제'})));
   $('error').textContent = ''; render();
 };
-$('price').oninput = updateSum;
+moneyInput($('price'), updateSum);
+moneyInput($('each'), () => {});
 $('save').onclick = async () => {
   const people = data.members.filter(m => picked.has(m));
-  const list = pays.filter(p => p.who || p.amount).map(p => ({who: p.who, amount: Number(p.amount), kind: $('type').value === '방탈출' ? p.kind || '현장결제' : '현장결제'}));
+  const list = pays.filter(p => p.who || p.amount).map(p => ({who: p.who, amount: money(p.amount), kind: $('type').value === '방탈출' ? p.kind || '현장결제' : '현장결제'}));
   const paid = list.reduce((s, p) => s + p.amount, 0), price = priceValue();
   const total = price || paid, discount = 0;
   let msg = '';
@@ -593,7 +619,7 @@ $('save').onclick = async () => {
   else if (!people.length) msg = '함께한 사람을 골라주세요.';
   else if (list.some(p => !p.who || !Number.isInteger(p.amount) || p.amount < 0 || (p.amount === 0 && p.kind !== '예약금'))) msg = '결제자와 금액을 모두 입력해 주세요.';
   else if (hasPlace(type) && [$('start'), $('end')].some(x => toTime(x.value) === null)) msg = '시간은 24시간으로 적어주세요. 예: 14:10';
-  else if (!Number.isInteger(price) || price < 0) msg = '총 금액을 확인해 주세요.';
+  else if ((type === '방탈출' && Number.isNaN(money($('price').value))) || !Number.isInteger(price) || price < 0) msg = '총 금액을 확인해 주세요.';
   else if (!total) msg = '총 금액이나 결제 금액을 적어주세요.';
   else if (paid > total) msg = `결제 합계 ${won(paid)}가 총 금액 ${won(total)}보다 커요.`;
   else if (!isAdmin && !(editing !== null && $('booker').value === me) && !people.includes(me) && !list.some(p => p.who === me)) msg = '내가 함께했거나 결제한 내역만 올릴 수 있어요.';
