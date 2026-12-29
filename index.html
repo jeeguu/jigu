@@ -497,7 +497,7 @@ function render() {
       row.append(text);
       return row;
     });
-    sum.append(el('b', label(it)), ...(timeText(it) ? [el('div', `🕒 ${timeText(it)}`, 'sub')] : []), short);
+    sum.append(el('b', `${{'방탈출': '🔒', '식당': '🍽️', '카페': '☕'}[it.type] || '🧾'} ${label(it)}`), ...(timeText(it) ? [el('div', `🕒 ${timeText(it)}`, 'sub')] : []), short);
     d.append(sum,
       ...(it.booker ? [el('div', `예약자: ${it.booker}`, 'sub')] : []),
       ...(it.price ? [el('div', `총 금액 ${won(it.total)}`, 'sub')] : []),
