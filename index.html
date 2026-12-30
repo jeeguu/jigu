@@ -106,18 +106,15 @@ details.card[open]>summary{margin-bottom:10px}
     <div id="found"></div>
     <div class="sub" id="picked"></div>
   </div>
+  <div class="row" id="titleRow"><input id="title"></div>
   <div id="timeRow">
     <label>이용 시간 (24시간, 예: 1410 → 14:10)</label>
     <div class="row" style="align-items:center"><input id="start" type="text" inputmode="numeric" maxlength="5" placeholder="14:10" aria-label="시작 시간 (24시간)"><span>~</span><input id="end" type="text" inputmode="numeric" maxlength="5" placeholder="15:20" aria-label="끝나는 시간 (24시간)"></div>
     <div class="row"><input id="mins" type="number" inputmode="numeric" min="1" placeholder="플레이타임 (분) - 넣으면 끝 시간 자동 계산"></div>
   </div>
-  <div class="row" id="titleRow"><input id="title"></div>
-  <div class="row" id="teamRow"><select id="team" aria-label="팀"><option value="">전체</option><option>1팀</option><option>2팀</option></select></div>
   <div id="bookBox">
     <label>예약자</label>
     <div class="row"><select id="booker" aria-label="예약자"></select></div>
-    <label>총 결제해야 할 금액 (현장결제 전이면 꼭 적어주세요)</label>
-    <div class="row"><input id="price" type="text" inputmode="tel" placeholder="예: 28000*3"></div>
   </div>
   <label id="treatBox" style="color:var(--fg);font-size:15px"><input type="checkbox" id="treat"> 🎁 정산 안 함 (한 명이 쏨)</label>
   <label>함께한 사람 (똑같이 나눠요. 팀을 나눴다면 이 팀만)</label>
@@ -125,6 +122,11 @@ details.card[open]>summary{margin-bottom:10px}
   <div id="guestBox" hidden>
     <div class="row" style="margin-top:8px"><input id="guestName" maxlength="10" placeholder="로그인 안 한 사람 이름"><button id="addGuest">추가</button></div>
     <div class="chips" id="guests"></div>
+  </div>
+  <div class="row" id="teamRow"><select id="team" aria-label="팀"><option value="">전체</option><option>1팀</option><option>2팀</option></select></div>
+  <div id="priceBox">
+    <label>총 결제해야 할 금액 (현장결제 전이면 꼭 적어주세요)</label>
+    <div class="row"><input id="price" type="text" inputmode="tel" placeholder="예: 28000*3"></div>
   </div>
   <div id="payBox">
   <label>실제로 결제한 사람과 금액 (예약금도 여기에)</label>
@@ -332,7 +334,7 @@ function renderForm() {
   const type = $('type').value;
   $('placeBox').hidden = !hasPlace(type);
   $('timeRow').hidden = !hasPlace(type);
-  $('bookBox').hidden = type !== '방탈출';
+  $('bookBox').hidden = $('priceBox').hidden = type !== '방탈출';
   $('treatBox').hidden = type === '방탈출';
   $('planBox').hidden = !hasPlace(type);
   $('payBox').hidden = hasPlace(type) && $('planned').checked;
