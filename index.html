@@ -57,7 +57,7 @@ details.card>summary::after{content:'▾';color:var(--sub)}
 details.card[open]>summary::after{content:'▴'}
 details.card>summary h2{margin:0}
 details.card[open]>summary{margin-bottom:10px}
-.sub{color:var(--sub);font-size:13px}.err{color:var(--err);font-size:13px;margin:6px 0}
+.sub{color:var(--sub);font-size:13px}.sub b{color:var(--fg);font-weight:800}.err{color:var(--err);font-size:13px;margin:6px 0}
 </style>
 </head>
 <body>
@@ -300,6 +300,13 @@ function toTime(v) {
 }
 const byTime = (a, b) => (a.start || '99').localeCompare(b.start || '99');  // 시간 없는 건 뒤로
 const treatText = it => `🎁 ${[...new Set(it.pays.map(p => p.who))].join(', ')}님이 쐈어요`;
+// 참여자 줄. 예약자는 굵게
+function peopleLine(it) {
+  const d = el('div', '👥 ', 'sub');
+  it.people.forEach((name, i) => d.append(i ? ', ' : '', name === it.booker ? el('b', name) : name));
+  d.append(` (${it.people.length}명)`);
+  return d;
+}
 const byDate = () => shown().sort((a, b) => a.date.localeCompare(b.date) || byTime(a, b));
 let place = null;  // 입력 중인 장소
 const placeName = it => it.place ? it.place.name : '';
@@ -506,7 +513,7 @@ function render() {
       return row;
     });
     sum.append(el('b', `${{'방탈출': '🔒', '식당': '🍽️', '카페': '☕'}[it.type] || '🧾'} ${label(it)}`), ...(timeText(it) ? [el('div', `🕒 ${timeText(it)}`, 'sub')] : []),
-      el('div', `👥 ${it.people.join(', ')} (${it.people.length}명)`, 'sub'), short);
+      peopleLine(it), short);
     d.append(sum,
       ...(it.booker ? [el('div', `예약자: ${it.booker}`, 'sub')] : []),
       ...(it.price ? [el('div', `총 금액 ${won(it.total)}`, 'sub')] : []),
