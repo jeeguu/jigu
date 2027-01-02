@@ -125,9 +125,9 @@ details.card[open]>summary{margin-bottom:10px}
   </div>
   <div class="row" id="teamRow"><select id="team" aria-label="팀"><option value="">전체</option><option>1팀</option><option>2팀</option></select></div>
   <div id="diffBox">
-    <label style="color:var(--fg);font-size:15px"><input type="checkbox" id="diff"> ✏️ 사람마다 금액 다르게 (각자 먹은 만큼, 할인받은 경우)</label>
+    <label style="color:var(--fg);font-size:15px"><input type="checkbox" id="diff"> ✏️ 사람마다 금액 다르게 (각자 먹은 만큼)</label>
     <div id="customBox" hidden>
-      <div class="row"><input id="base" type="text" inputmode="tel" placeholder="기본 금액 (예: 22000)"><button id="applyBase">모두에게 넣기</button></div>
+      <div class="row"><input id="base" type="text" inputmode="tel" placeholder="기본 금액 (예: 9000)"><button id="applyBase">모두에게 넣기</button></div>
       <div id="customRows"></div>
     </div>
   </div>
@@ -182,7 +182,16 @@ function shares(amount, people, offset) {
 // 보는 사람마다 볼 수 있는 날이 달라서, 1원 순번은 같은 날 안에서만 셈
 const dayIndex = (it, all) => all.filter(x => x.date === it.date).indexOf(it);
 // 한 건에서 각자 내야 할 돈. custom이 있으면 사람마다 적은 금액, 없으면 똑같이 나눔
-const owedBy = (it, all) => it.custom || shares(it.total - it.discount, it.people, dayIndex(it, all));
+// 할인(cut)은 결제 줄에 적고, 할인받은 본인 몫에서만 뺌
+const cutsOf = list => list.reduce((c, p) => (p.cut ? {...c, [p.who]: (c[p.who] || 0) + p.cut} : c), {});
+const sumOf = obj => Object.values(obj).reduce((a, b) => a + b, 0);
+function owedBy(it, all) {
+  if (it.custom) return it.custom;
+  const cuts = cutsOf(it.pays);
+  const s = shares(it.total - ((it.discount || 0) - sumOf(cuts)), it.people, dayIndex(it, all));
+  for (const who in cuts) s[who] = (s[who] || 0) - cuts[who];
+  return s;
+}
 // 사람별로 낸 돈(paid)과 내야 할 돈(owed). all은 1원 나머지 순번을 고정하기 위한 전체 내역
 function totals(items, all = items) {
   const t = {};
@@ -293,7 +302,7 @@ function detailLines(it) {
   const each = [...new Set(Object.values(s))].sort((a, b) => a - b).map(won).join('~');
   return [
     `${view ? '' : it.date + ' '}${timeText(it) ? timeText(it) + ' ' : ''}[${it.type}] ${label(it)}`,
-    ...it.pays.map(p => `${p.who} ${won(p.amount)} 냄${kindTag(it, p)}`),
+    ...it.pays.map(p => payText(it, p)),
     it.planned ? `📝 예약 예정 (${it.people.join(', ')})` : it.treat ? `${treatText(it)} (${it.people.join(', ')})` : it.custom ? `각자: ${customText(it)}` : `1인당 ${each} (${it.people.join(', ')})`,
     ...(unpaid(it) ? [`⏳ 현장결제 ${won(unpaid(it))} 남음 (예약자 ${it.booker || '-'})`] : []),
   ];
@@ -313,6 +322,7 @@ function toTime(v) {
 const byTime = (a, b) => (a.start || '99').localeCompare(b.start || '99');  // 시간 없는 건 뒤로
 const treatText = it => `🎁 ${[...new Set(it.pays.map(p => p.who))].join(', ')}님이 쐈어요`;
 const customText = it => it.people.map(p => `${p} ${won(it.custom[p] || 0)}`).join(' · ');
+const payText = (it, p) => [p.amount || !p.cut ? `${p.who} ${won(p.amount)} 냄${kindTag(it, p)}` : p.who, p.cut ? `할인 ${won(p.cut)}` : ''].filter(Boolean).join(' · ');
 // 참여자 줄. 예약자는 굵게
 function peopleLine(it) {
   const d = el('div', '👥 ', 'sub');
@@ -346,9 +356,9 @@ function renderForm() {
   $('placeBox').hidden = !hasPlace(type);
   $('timeRow').hidden = !hasPlace(type);
   $('bookBox').hidden = type !== '방탈출';
-  $('diffBox').hidden = type !== '방탈출' && $('treat').checked;
+  $('diffBox').hidden = type === '방탈출' || $('treat').checked;
   $('customBox').hidden = !$('diff').checked;
-  $('priceBox').hidden = type !== '방탈출' || $('diff').checked;
+  $('priceBox').hidden = type !== '방탈출';
   $('each').hidden = isCustom();
   $('fill').textContent = isCustom() ? '각자 자기 금액을 낸 걸로 추가' : '나머지 사람 각자 결제로 추가';
   $('treatBox').hidden = type === '방탈출';
@@ -428,13 +438,14 @@ function moneyInput(input, changed) {
   };
   input.onkeydown = e => { if (e.key === 'Enter') input.onchange(); };
 }
-const isCustom = () => $('diff').checked && !($('type').value !== '방탈출' && $('treat').checked);
+const isCustom = () => $('type').value !== '방탈출' && $('diff').checked && !$('treat').checked;
 const customTotal = () => data.members.filter(m => picked.has(m)).reduce((s, m) => s + (money(custom[m] || '') || 0), 0);
 const priceValue = () => isCustom() ? customTotal() : $('type').value === '방탈출' ? money($('price').value) || 0 : 0;
 function updateSum() {
   const paid = pays.reduce((s, p) => s + (money(p.amount) || 0), 0), price = priceValue();
+  const cut = $('type').value === '방탈출' ? pays.reduce((s, p) => s + (money(p.cut || '') || 0), 0) : 0, due = price - cut;
   $('sum').textContent = !price ? '전체 금액 (자동 합계): ' + won(paid)
-    : `${isCustom() ? '각자 금액 합계' : '총'} ${won(price)} 중 ${won(paid)} 결제` + (price > paid ? ` · 남은 금액 ${won(price - paid)}` : '');
+    : (cut ? `총 ${won(price)} - 할인 ${won(cut)} = ` : isCustom() ? '각자 금액 합계 ' : '총 ') + `${won(due)} 중 ${won(paid)} 결제` + (due > paid ? ` · 남은 금액 ${won(due - paid)}` : '');
 }
 // 총액보다 덜 결제된 일정은 현장결제 대기
 const unpaid = it => it.planned ? 0 : Math.max(0, it.total - (it.discount || 0) - it.pays.reduce((s, p) => s + p.amount, 0));
@@ -481,7 +492,16 @@ function render() {
     kind.append(new Option('현장결제', '현장결제'), new Option('예약금', '예약금'));
     kind.value = p.kind || '현장결제'; kind.onchange = () => p.kind = kind.value;
     row.append(sel, ...($('type').value === '방탈출' ? [kind] : []), inp, del);
-    return row;
+    if ($('type').value !== '방탈출') return row;
+    const box = el('div'), line = el('div', undefined, 'row'), cut = el('input');
+    cut.type = 'text'; cut.inputMode = 'tel'; cut.value = commas(p.cut || '');
+    cut.placeholder = '할인받은 금액 (없으면 비워두기)'; cut.setAttribute('aria-label', '할인받은 금액');
+    moneyInput(cut, () => { p.cut = cut.value; updateSum(); });
+    line.style.marginBottom = '12px';
+    line.append(el('span', '↳ 할인', 'sub'), cut);
+    line.firstChild.style.alignSelf = 'center';
+    box.append(row, line);
+    return box;
   }));
   const dates = [...new Set(data.items.map(it => it.date))].sort().reverse();
   if (!view) view = dates[0] || '';
@@ -545,9 +565,9 @@ function render() {
       peopleLine(it), short);
     d.append(sum,
       ...(it.booker ? [el('div', `예약자: ${it.booker}`, 'sub')] : []),
-      ...(it.price ? [el('div', `총 금액 ${won(it.total)}`, 'sub')] : []),
+      ...(it.price ? [el('div', `총 금액 ${won(it.total)}` + (it.discount ? ` · 할인 후 ${won(it.total - it.discount)}` : ''), 'sub')] : []),
       ...(it.custom && !it.treat ? [el('div', `각자 낼 돈: ${customText(it)}`, 'sub')] : []),
-      ...it.pays.map(p => el('div', `${p.who} ${won(p.amount)} 냄${kindTag(it, p)}`, 'sub')),
+      ...it.pays.map(p => el('div', payText(it, p), 'sub')),
       el('hr'),
       ...(checks.length ? checks : gives.map(x => el('div', x))));
     const edit = el('button', '수정'), del = el('button', '삭제');
@@ -675,29 +695,41 @@ $('applyBase').onclick = () => {
 $('addPay').onclick = () => { pays.push({who: '', amount: ''}); render(); };
 $('fill').onclick = () => {
   const each = money($('each').value), price = priceValue();
-  const done = pays.filter(p => p.who || p.amount);
-  const others = data.members.filter(m => picked.has(m) && !done.some(p => p.who === m && (money(p.amount) > 0 || p.kind !== '예약금')));
+  const done = pays.filter(p => p.who || p.amount || p.cut);
+  const cuts = $('type').value === '방탈출' ? cutsOf(done.map(p => ({who: p.who, cut: money(p.cut || '') || 0}))) : {};
+  const others = data.members.filter(m => picked.has(m) && !done.some(p => p.who === m && money(p.amount) > 0));
+  // 금액 없이 할인만 적어둔 현장결제 줄은 새 줄로 합침
+  const kept = done.filter(p => !(others.includes(p.who) && p.kind !== '예약금' && !money(p.amount)));
+  const line = (who, amount) => {
+    const old = done.filter(p => !kept.includes(p) && p.who === who).reduce((s, p) => s + (money(p.cut || '') || 0), 0);
+    return {who, amount, kind: '현장결제', ...(old ? {cut: old} : {})};
+  };
+  let add;
   if (isCustom()) {
-    const add = others.map(who => ({who, amount: money(custom[who] || '') || 0, kind: '현장결제'})).filter(p => p.amount);
+    add = others.map(who => line(who, money(custom[who] || '') || 0)).filter(p => p.amount);
     if (!add.length) return $('error').textContent = '사람별 금액을 먼저 적어주세요.';
-    pays = done.concat(add);
-    $('error').textContent = ''; return render();
+  } else {
+    const paid = done.reduce((s, p) => s + (money(p.amount) || 0), 0);
+    const otherCuts = others.reduce((s, m) => s + (cuts[m] || 0), 0);
+    const rest = price - sumOf(cuts) + otherCuts - paid;  // 할인 전 기준으로 남은 돈
+    if (!others.length || !Number.isInteger(each) || each < 0 || (!each && rest <= 0)) return $('error').textContent = '함께한 사람과 1인당 금액(또는 총 금액)을 확인해 주세요.';
+    const split = each ? null : shares(rest, others, 0);
+    add = others.map(who => line(who, Math.max(0, (each || split[who]) - (cuts[who] || 0))));
   }
-  const rest = price - done.reduce((s, p) => s + (money(p.amount) || 0), 0);
-  if (!others.length || !Number.isInteger(each) || each < 0 || (!each && rest <= 0)) return $('error').textContent = '함께한 사람과 1인당 금액(또는 총 금액)을 확인해 주세요.';
-  const split = each ? null : shares(rest, others, 0);
-  pays = done.concat(others.map(who => ({who, amount: each || split[who], kind: '현장결제'})));
+  pays = kept.concat(add);
   $('error').textContent = ''; render();
 };
 moneyInput($('price'), updateSum);
 moneyInput($('each'), () => {});
 $('save').onclick = async () => {
   const people = data.members.filter(m => picked.has(m));
-  const list = pays.filter(p => p.who || p.amount).map(p => ({who: p.who, amount: money(p.amount), kind: $('type').value === '방탈출' ? p.kind || '현장결제' : '현장결제'}));
+  const escape = $('type').value === '방탈출';
+  const list = pays.filter(p => p.who || p.amount || (escape && p.cut)).map(p => ({who: p.who, amount: money(p.amount), kind: escape ? p.kind || '현장결제' : '현장결제',
+    ...(escape && money(p.cut || '') !== 0 ? {cut: money(p.cut)} : {})}));
   const planned = $('type').value !== '기타' && $('planned').checked;
   if (planned) list.length = 0;  // 예약 전이라 결제 내역 없음
   const paid = list.reduce((s, p) => s + p.amount, 0), price = priceValue();
-  const total = price || paid, discount = 0;
+  const discount = sumOf(cutsOf(list)) || 0, total = price || paid;
   let msg = '';
   const type = $('type').value, name = $('placeName').value.trim();
   const title = type === '식당' || type === '카페' ? '' : $('title').value.trim();
@@ -706,13 +738,17 @@ $('save').onclick = async () => {
   else if (type === '방탈출' && !title) msg = '테마명을 적어주세요.';
   else if (!$('date').value) msg = '날짜를 골라주세요.';
   else if (!people.length) msg = '함께한 사람을 골라주세요.';
-  else if (list.some(p => !p.who || !Number.isInteger(p.amount) || p.amount < 0 || (p.amount === 0 && p.kind !== '예약금'))) msg = '결제자와 금액을 모두 입력해 주세요.';
+  else if (list.some(p => !p.who || !Number.isInteger(p.amount) || p.amount < 0 || (p.amount === 0 && p.kind !== '예약금' && !p.cut))) msg = '결제자와 금액을 모두 입력해 주세요.';
   else if (hasPlace(type) && [$('start'), $('end')].some(x => toTime(x.value) === null)) msg = '시간은 24시간으로 적어주세요. 예: 14:10';
   else if (isCustom() && people.some(m => !(custom[m] || '').trim() || !Number.isInteger(money(custom[m])))) msg = '함께한 사람 모두의 금액을 적어주세요.';
   else if (isCustom() && type !== '방탈출' && !planned && paid !== total) msg = `결제 합계 ${won(paid)}과 각자 금액 합계 ${won(total)}이 달라요.`;
   else if ((type === '방탈출' && !isCustom() && Number.isNaN(money($('price').value))) || !Number.isInteger(price) || price < 0) msg = '총 금액을 확인해 주세요.';
+  else if (list.some(p => 'cut' in p && !Number.isInteger(p.cut))) msg = '할인 금액을 확인해 주세요.';
+  else if (discount && !price) msg = '할인이 있으면 총 결제 금액(할인 전 금액)을 적어주세요.';
+  else if (list.some(p => p.cut && !people.includes(p.who))) msg = '할인받은 사람은 함께한 사람에 있어야 해요.';
+  else if (Object.values(cutsOf(list)).some(c => c > Math.ceil(price / people.length))) msg = '할인 금액이 1인당 금액보다 커요.';
   else if (!planned && !total) msg = '총 금액이나 결제 금액을 적어주세요.';
-  else if (paid > total) msg = `결제 합계 ${won(paid)}가 총 금액 ${won(total)}보다 커요.`;
+  else if (paid > total - discount) msg = `결제 합계 ${won(paid)}이 ${discount ? '할인 후' : '총'} 금액 ${won(total - discount)}보다 커요.`;
   else if (!isAdmin && !(editing !== null && $('booker').value === me) && !people.includes(me) && !list.some(p => p.who === me)) msg = '내가 함께했거나 결제한 내역만 올릴 수 있어요.';
   if (msg) return $('error').textContent = msg;
   const item = {date: $('date').value, start: hasPlace(type) ? toTime($('start').value) : '', end: hasPlace(type) ? toTime($('end').value) : '', type, title, total, discount, people, pays: list, planned, treat: type !== '방탈출' && $('treat').checked,
