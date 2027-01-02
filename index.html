@@ -127,7 +127,7 @@ details.card[open]>summary{margin-bottom:10px}
   <div id="diffBox">
     <label style="color:var(--fg);font-size:15px"><input type="checkbox" id="diff"> ✏️ 사람마다 금액 다르게 (각자 먹은 만큼)</label>
     <div id="customBox" hidden>
-      <div class="row"><input id="base" type="text" inputmode="tel" placeholder="기본 금액 (예: 9000)"><button id="applyBase">모두에게 넣기</button></div>
+      <label>각자 먹은 금액</label>
       <div id="customRows"></div>
     </div>
   </div>
@@ -441,7 +441,19 @@ function moneyInput(input, changed) {
 const isCustom = () => $('type').value !== '방탈출' && $('diff').checked && !$('treat').checked;
 const customTotal = () => data.members.filter(m => picked.has(m)).reduce((s, m) => s + (money(custom[m] || '') || 0), 0);
 const priceValue = () => isCustom() ? customTotal() : $('type').value === '방탈출' ? money($('price').value) || 0 : 0;
+// 사람마다 다를 때 결제자가 한 명이면 합계를 그 사람 금액에 자동으로 넣음 (직접 고치면 멈춤)
+function syncAuto() {
+  const p = pays[0];
+  if (isCustom() && pays.length === 1 && (p.auto || !p.amount)) {
+    p.amount = customTotal() ? String(customTotal()) : ''; p.auto = true;
+  } else if (!isCustom() && p && p.auto) {
+    p.amount = ''; p.auto = false;
+  } else return;
+  const input = $('pays').querySelector('input');
+  if (input) input.value = commas(p.amount);
+}
 function updateSum() {
+  syncAuto();
   const paid = pays.reduce((s, p) => s + (money(p.amount) || 0), 0), price = priceValue();
   const cut = $('type').value === '방탈출' ? pays.reduce((s, p) => s + (money(p.cut || '') || 0), 0) : 0, due = price - cut;
   $('sum').textContent = !price ? '전체 금액 (자동 합계): ' + won(paid)
@@ -474,7 +486,7 @@ function render() {
   $('customRows').replaceChildren(...data.members.filter(m => picked.has(m)).map(m => {
     const row = el('div', undefined, 'row'), name = el('span', m), inp = el('input');
     row.style.alignItems = 'center'; name.style.width = '30%';
-    inp.type = 'text'; inp.inputMode = 'tel'; inp.placeholder = '내야 할 금액'; inp.setAttribute('aria-label', m + ' 금액');
+    inp.type = 'text'; inp.inputMode = 'tel'; inp.placeholder = '얼마짜리 먹었는지'; inp.setAttribute('aria-label', m + ' 금액');
     inp.value = commas(custom[m] || '');
     moneyInput(inp, () => { custom[m] = inp.value; updateSum(); });
     row.append(name, inp);
@@ -485,7 +497,7 @@ function render() {
     sel.append(new Option('누가?', ''), ...data.members.map(m => new Option(m, m)));
     sel.value = p.who; sel.onchange = () => p.who = sel.value;
     inp.type = 'text'; inp.inputMode = 'tel'; inp.placeholder = '금액'; inp.value = commas(p.amount);
-    moneyInput(inp, () => { p.amount = inp.value; updateSum(); });
+    moneyInput(inp, () => { p.amount = inp.value; p.auto = false; updateSum(); });
     del.onclick = () => { pays.splice(i, 1); render(); };
     const kind = el('select');
     kind.setAttribute('aria-label', '결제 방식');
@@ -582,10 +594,11 @@ function render() {
       if (it.team && ![...$('team').options].some(o => o.value === it.team)) $('team').append(new Option(it.team, it.team));
       $('team').value = it.team || '';
       picked = new Set(it.people);
-      $('diff').checked = !!it.custom; $('base').value = '';
+      $('diff').checked = !!it.custom;
       custom = Object.fromEntries(Object.entries(it.custom || {}).map(([k, v]) => [k, String(v)]));
       $('type').value = it.type; renderForm(); $('booker').value = it.booker || '';
       pays = it.pays.length ? it.pays.map(p => ({...p})) : [{who: '', amount: ''}];
+      if (it.custom && pays.length === 1 && pays[0].amount === it.total) pays[0].auto = true;
       $('formTitle').textContent = '📅 일정 수정';
       render(); goForm();
     };
@@ -643,7 +656,7 @@ function render() {
 }
 function clearForm() {
   editing = null; picked = new Set(); pays = [{who: '', amount: ''}];
-  custom = {}; $('diff').checked = false; $('base').value = '';
+  custom = {}; $('diff').checked = false;
   ['title', 'each', 'start', 'end', 'mins', 'price', 'booker'].forEach(k => $(k).value = '');
   clearPlace();
   $('treat').checked = false; $('planned').checked = false;
@@ -685,17 +698,10 @@ $('addHere').onclick = () => { if (view && editing === null) $('date').value = v
 $('planned').onchange = renderForm;
 $('diff').onchange = () => render();
 $('treat').onchange = () => render();
-moneyInput($('base'), () => {});
-$('applyBase').onclick = () => {
-  const n = money($('base').value);
-  if (!picked.size || !$('base').value.trim() || !Number.isInteger(n)) return $('error').textContent = '함께한 사람을 고르고 기본 금액을 적어주세요.';
-  picked.forEach(m => custom[m] = String(n));
-  $('error').textContent = ''; render();
-};
 $('addPay').onclick = () => { pays.push({who: '', amount: ''}); render(); };
 $('fill').onclick = () => {
   const each = money($('each').value), price = priceValue();
-  const done = pays.filter(p => p.who || p.amount || p.cut);
+  const done = pays.filter(p => !p.auto && (p.who || p.amount || p.cut));
   const cuts = $('type').value === '방탈출' ? cutsOf(done.map(p => ({who: p.who, cut: money(p.cut || '') || 0}))) : {};
   const others = data.members.filter(m => picked.has(m) && !done.some(p => p.who === m && money(p.amount) > 0));
   // 금액 없이 할인만 적어둔 현장결제 줄은 새 줄로 합침
