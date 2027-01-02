@@ -486,7 +486,7 @@ function render() {
   $('customRows').replaceChildren(...data.members.filter(m => picked.has(m)).map(m => {
     const row = el('div', undefined, 'row'), name = el('span', m), inp = el('input');
     row.style.alignItems = 'center'; name.style.width = '30%';
-    inp.type = 'text'; inp.inputMode = 'tel'; inp.placeholder = '얼마짜리 먹었는지'; inp.setAttribute('aria-label', m + ' 금액');
+    inp.type = 'text'; inp.inputMode = 'tel'; inp.placeholder = '금액'; inp.setAttribute('aria-label', m + ' 금액');
     inp.value = commas(custom[m] || '');
     moneyInput(inp, () => { custom[m] = inp.value; updateSum(); });
     row.append(name, inp);
